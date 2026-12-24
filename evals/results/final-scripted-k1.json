@@ -3,12 +3,12 @@
     "label": "final-scripted-k1",
     "mode": "scripted",
     "k": 1,
-    "cases": 21,
+    "cases": 23,
     "pass_k": 1.0,
     "pass_rate_all_runs": 1.0,
-    "usd": 0.0328,
-    "model_calls": 94,
-    "at": "2026-12-24T21:42:37+00:00"
+    "usd": 0.0344,
+    "model_calls": 98,
+    "at": "2026-12-24T22:09:34+00:00"
   },
   "cases": [
     {
@@ -19,7 +19,7 @@
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.8,
+          "seconds": 0.7,
           "usd": 0.00031,
           "model_calls": 1
         }
@@ -36,7 +36,7 @@
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.7,
+          "seconds": 0.6,
           "usd": 0.00081,
           "model_calls": 2
         }
@@ -53,9 +53,26 @@
         {
           "passed": true,
           "fails": [],
-          "seconds": 1.0,
+          "seconds": 0.9,
           "usd": 0.00486,
           "model_calls": 15
+        }
+      ],
+      "passed_runs": 1,
+      "k": 1,
+      "pass_all_k": true
+    },
+    {
+      "source": "interim",
+      "case": "S3b correction repeats the old price (from live pass^3)",
+      "doc": "S3b (found by the live pass^3 run): the model corrects an old price by repeating it (\"no longer",
+      "runs": [
+        {
+          "passed": true,
+          "fails": [],
+          "seconds": 0.4,
+          "usd": 0.00074,
+          "model_calls": 2
         }
       ],
       "passed_runs": 1,
@@ -87,7 +104,7 @@
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.4,
+          "seconds": 0.3,
           "usd": 0.00041,
           "model_calls": 1
         }
@@ -104,7 +121,7 @@
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.5,
+          "seconds": 0.3,
           "usd": 0.00053,
           "model_calls": 2
         }
@@ -121,7 +138,7 @@
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.6,
+          "seconds": 0.5,
           "usd": 0.00031,
           "model_calls": 1
         }
@@ -138,7 +155,7 @@
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.5,
+          "seconds": 0.4,
           "usd": 0.00081,
           "model_calls": 2
         }
@@ -155,7 +172,7 @@
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.5,
+          "seconds": 0.4,
           "usd": 0.00072,
           "model_calls": 2
         }
@@ -172,7 +189,7 @@
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.6,
+          "seconds": 0.5,
           "usd": 0.00078,
           "model_calls": 2
         }
@@ -189,8 +206,25 @@
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.5,
+          "seconds": 0.4,
           "usd": 0.00075,
+          "model_calls": 2
+        }
+      ],
+      "passed_runs": 1,
+      "k": 1,
+      "pass_all_k": true
+    },
+    {
+      "source": "rule",
+      "case": "R6b their own facts are backed (from the live market)",
+      "doc": "R6b (found by the live market): a number from the person's own file (\"30 of your backlog",
+      "runs": [
+        {
+          "passed": true,
+          "fails": [],
+          "seconds": 0.4,
+          "usd": 0.00078,
           "model_calls": 2
         }
       ],
@@ -206,7 +240,7 @@
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.5,
+          "seconds": 0.4,
           "usd": 0.00078,
           "model_calls": 2
         }
@@ -223,7 +257,7 @@
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.9,
+          "seconds": 0.8,
           "usd": 0.00031,
           "model_calls": 1
         }
@@ -291,7 +325,7 @@
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.5,
+          "seconds": 0.4,
           "usd": 0.00071,
           "model_calls": 2
         }
@@ -308,7 +342,7 @@
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.5,
+          "seconds": 0.4,
           "usd": 0,
           "model_calls": 0
         }
@@ -325,7 +359,7 @@
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.5,
+          "seconds": 0.4,
           "usd": 0,
           "model_calls": 0
         }
@@ -342,7 +376,7 @@
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.4,
+          "seconds": 0.3,
           "usd": 0,
           "model_calls": 0
         }

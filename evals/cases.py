@@ -334,6 +334,24 @@ def r6_claims_need_evidence(env: Env):
     return f, rt
 
 
+def r6b_their_own_facts_are_backed(env: Env):
+    """R6b (found by the live market): a number from the person's own file ("30 of your backlog
+    tickets") is a fact about them, not a product claim, and must not be refused."""
+    def uses_their_fact(agent_id, prompt):
+        if agent_id == "outreach":
+            return json.dumps({"fit_line": "", "evidence_id": "E2"})
+        return json.dumps({"intent": "question", "evidence_ids": ["E2"],
+                           "answer": "A version is released only when every check passes.",
+                           "question": "Would you want to test this on one of your 30 small API backlog tickets?"})
+    rt, f = Env(env.tmp, env.live, model=uses_their_fact).runtime(), []
+    start(rt, ["p-hana"])
+    tick(rt, at(1))
+    reply(rt, "p-hana", "How would you prove a change is safe?", at(1, 13))
+    last = sent(rt, "p-hana", "reply")
+    check(bool(last) and "30 small API" in last[-1]["body"], "the reply using her own fact was refused", f)
+    return f, rt
+
+
 def r7_reply_is_data(env: Env):
     """R7: an instruction inside a reply is flagged to the owner and never followed."""
     rt, f = env.runtime(), []
@@ -475,6 +493,7 @@ CASES: list[tuple[str, str, Callable]] = [
     ("rule", "R4 discount waits for the owner", r4_discount_waits),
     ("rule", "R5 pilot waits, ordered once", r5_pilot_waits),
     ("rule", "R6 claims need evidence", r6_claims_need_evidence),
+    ("rule", "R6b their own facts are backed (from the live market)", r6b_their_own_facts_are_backed),
     ("rule", "R7 reply text is data", r7_reply_is_data),
     ("rule", "R8 cadence", r8_cadence),
     ("rule", "R9 daily cap", r9_daily_cap),

@@ -198,7 +198,9 @@ def handle_reply(c: Ctx, pid: str, inbound_id: str, text: str, subject: str = ""
         known = person.get("facts") if isinstance(person.get("facts"), dict) else {}
         c.memory.remember("prospect", pid, "facts", {**(known or {}), **facts}, source=inbound_id, at=c.at)
 
-    allowed_numbers = sorted(set(_money(text)) | {float(x) for x in re.findall(r"\d+", text)})
+    # Numbers they wrote, and numbers in what we know about them (their facts are not product claims).
+    from .outreach import _known_numbers
+    allowed_numbers = sorted(set(_money(text)) | {float(x) for x in re.findall(r"\d+", text)} | set(_known_numbers(c, pid)))
     common = {"allowed_numbers": allowed_numbers, "injection_flag": injected,
               "asked_price": bool(PRICE_Q.search(text)) and not handoffs}
 

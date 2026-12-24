@@ -544,8 +544,7 @@
         },
         "facts": {
           "value": {
-            "decider": "Hana Berg (CTO)",
-            "timing": "now"
+            "need": "preventing broken CI from AI tools"
           },
           "source": "mail-p-hana-2",
           "at": "2027-01-07T16:00:00+00:00"
@@ -1071,6 +1070,13 @@
           "source": "mail-p-kim-0",
           "at": "2027-01-06T11:00:00+00:00"
         },
+        "facts": {
+          "value": {
+            "need": "harness"
+          },
+          "source": "mail-p-kim-0",
+          "at": "2027-01-06T11:00:00+00:00"
+        },
         "status": {
           "value": "handed_off",
           "source": "mail-p-kim-0",
@@ -1149,15 +1155,16 @@
           "source": "research:tick-1",
           "at": "2027-01-04T09:00:00+00:00"
         },
-        "facts": {
-          "value": {
-            "budget": "EUR 1500 for 5 changes"
-          },
-          "source": "mail-p-lea-0",
-          "at": "2027-01-04T14:00:00+00:00"
-        },
         "last_inbound_at": {
           "value": "2027-01-04T20:00:00+00:00",
+          "source": "mail-p-lea-1",
+          "at": "2027-01-04T20:00:00+00:00"
+        },
+        "facts": {
+          "value": {
+            "budget": "EUR 1500",
+            "decider": "Lea Kim"
+          },
           "source": "mail-p-lea-1",
           "at": "2027-01-04T20:00:00+00:00"
         },
@@ -1312,15 +1319,16 @@
           "source": "research:tick-1",
           "at": "2027-01-04T09:00:00+00:00"
         },
-        "facts": {
-          "value": {
-            "budget": "30% off requested, current pilot is considered steep"
-          },
-          "source": "mail-p-nadia-0",
-          "at": "2027-01-05T17:00:00+00:00"
-        },
         "last_inbound_at": {
           "value": "2027-01-06T07:00:00+00:00",
+          "source": "mail-p-nadia-2",
+          "at": "2027-01-06T07:00:00+00:00"
+        },
+        "facts": {
+          "value": {
+            "budget": "30% off requested",
+            "need": "wants_call"
+          },
           "source": "mail-p-nadia-2",
           "at": "2027-01-06T07:00:00+00:00"
         },
@@ -1444,15 +1452,16 @@
           "source": "research:tick-1",
           "at": "2027-01-04T09:00:00+00:00"
         },
-        "facts": {
-          "value": {
-            "budget": "wants 10% discount on pilot"
-          },
-          "source": "mail-p-ben-0",
-          "at": "2027-01-04T15:00:00+00:00"
-        },
         "last_inbound_at": {
           "value": "2027-01-05T00:00:00+00:00",
+          "source": "mail-p-ben-2",
+          "at": "2027-01-05T00:00:00+00:00"
+        },
+        "facts": {
+          "value": {
+            "budget": "10% off pilot",
+            "timing": "wants to start pilot"
+          },
           "source": "mail-p-ben-2",
           "at": "2027-01-05T00:00:00+00:00"
         },
@@ -1580,6 +1589,13 @@
           "source": "mail-p-iris-0",
           "at": "2027-01-05T09:00:00+00:00"
         },
+        "facts": {
+          "value": {
+            "timing": "before any pilot"
+          },
+          "source": "mail-p-iris-0",
+          "at": "2027-01-05T09:00:00+00:00"
+        },
         "status": {
           "value": "handed_off",
           "source": "mail-p-iris-0",
@@ -1604,8 +1620,8 @@
               "at": "2027-01-05T09:00:00+00:00",
               "dir": "class",
               "id": "mail-p-iris-0",
-              "intent": "objection",
-              "summary": "classified as objection"
+              "intent": "wants_pilot",
+              "summary": "classified as wants_pilot"
             },
             {
               "at": "2027-01-05T09:00:00+00:00",
@@ -2093,6 +2109,13 @@
           "source": "mail-p-tariq-0",
           "at": "2027-01-05T13:00:00+00:00"
         },
+        "facts": {
+          "value": {
+            "decider": "Tariq Aziz (CTO)"
+          },
+          "source": "mail-p-tariq-0",
+          "at": "2027-01-05T13:00:00+00:00"
+        },
         "commitments": {
           "value": [
             {
@@ -2513,15 +2536,16 @@
           "source": "research:tick-1",
           "at": "2027-01-04T09:00:00+00:00"
         },
-        "facts": {
-          "value": {
-            "timing": "might be ready"
-          },
-          "source": "mail-p-mira-0",
-          "at": "2027-01-15T11:00:00+00:00"
-        },
         "last_inbound_at": {
           "value": "2027-01-15T17:00:00+00:00",
+          "source": "mail-p-mira-1",
+          "at": "2027-01-15T17:00:00+00:00"
+        },
+        "facts": {
+          "value": {
+            "budget": "EUR 1,500",
+            "timing": "ready"
+          },
           "source": "mail-p-mira-1",
           "at": "2027-01-15T17:00:00+00:00"
         },
@@ -3527,5 +3551,5 @@
       "forgotten_at": "2027-01-08T19:00:00+00:00"
     }
   ],
-  "replaced": 214
+  "replaced": 218
 }

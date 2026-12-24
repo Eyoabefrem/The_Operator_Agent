@@ -2425,7 +2425,7 @@
           "value": [
             {
               "at": "2027-01-15T17:00:00+00:00",
-              "text": "call with the owner at 2027-01-08 14:00 UTC"
+              "text": "call with the owner at 2027-01-18 10:00 UTC"
             }
           ],
           "source": "mail-p-mira-1",
@@ -3077,7 +3077,7 @@
               "person": "p-mira",
               "product": "delivery-harness",
               "qualified": true,
-              "slot": "2027-01-08 14:00 UTC",
+              "slot": "2027-01-18 10:00 UTC",
               "source": "mail-p-mira-1"
             }
           ],
@@ -3269,10 +3269,10 @@
               "at": "2027-01-15T17:00:00+00:00",
               "by": "conversation",
               "data": {
-                "slot": "2027-01-08 14:00 UTC"
+                "slot": "2027-01-18 10:00 UTC"
               },
               "kind": "call_booked",
-              "text": "Call booked with p-mira at 2027-01-08 14:00 UTC (R12)."
+              "text": "Call booked with p-mira at 2027-01-18 10:00 UTC (R12)."
             }
           ],
           "source": "mail-p-mira-1",
@@ -3299,6 +3299,7 @@
       "calendar": {
         "free_slots": {
           "value": [
+            "2027-01-08 14:00 UTC",
             "2027-01-11 10:00 UTC",
             "2027-01-11 14:00 UTC",
             "2027-01-12 10:00 UTC",
@@ -3309,7 +3310,6 @@
             "2027-01-14 14:00 UTC",
             "2027-01-15 10:00 UTC",
             "2027-01-15 14:00 UTC",
-            "2027-01-18 10:00 UTC",
             "2027-01-18 14:00 UTC",
             "2027-01-19 10:00 UTC",
             "2027-01-19 14:00 UTC",

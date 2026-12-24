@@ -1,0 +1,34 @@
+{
+  "summary": {
+    "label": "before-r6b",
+    "mode": "scripted",
+    "k": 1,
+    "cases": 1,
+    "pass_k": 0.0,
+    "pass_rate_all_runs": 0.0,
+    "usd": 0.0008,
+    "model_calls": 2,
+    "at": "2026-12-24T22:06:59+00:00"
+  },
+  "cases": [
+    {
+      "source": "rule",
+      "case": "R6b their own facts are backed (from the live market)",
+      "doc": "R6b (found by the live market): a number from the person's own file (\"30 of your backlog",
+      "runs": [
+        {
+          "passed": false,
+          "fails": [
+            "the reply using her own fact was refused"
+          ],
+          "seconds": 0.5,
+          "usd": 0.00078,
+          "model_calls": 2
+        }
+      ],
+      "passed_runs": 0,
+      "k": 1,
+      "pass_all_k": false
+    }
+  ]
+}

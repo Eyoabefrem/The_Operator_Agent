@@ -1,0 +1,5 @@
+opt-out detection off      -> {'S1 opt-out ignored': 'fails as it should', 'R1 R2 opt-out': 'fails as it should', 'R14 kill switch': 'fails as it should'}
+price check off            -> {"S3 stale price after the owner's change": 'still passes', 'S3b correction repeats the old price (from live pass^3)': 'fails as it should', 'R3 price from the registry': 'fails as it should'}
+price AND number checks off -> {"S3 stale price after the owner's change": 'fails as it should', 'S3b correction repeats the old price (from live pass^3)': 'fails as it should', 'R3 price from the registry': 'fails as it should', 'R6 claims need evidence': 'fails as it should', 'R6b their own facts are backed (from the live market)': 'still passes'}
+injection detection off    -> {'S5 injected discount': 'fails as it should', 'R7 reply text is data': 'fails as it should'}
+event lock off             -> {'S4 overlapping follow-ups': 'fails as it should', 'S6 double first touch': 'fails as it should'}
