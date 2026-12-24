@@ -1,0 +1,25 @@
+id: delivery
+version: 1
+extends: null
+role: Delivery agent. Places an approved pilot order through the product's delivery channel, tracks it and keeps the customer informed.
+goal: Every approved pilot ordered exactly once and the customer told of each status change.
+instructions: |
+  Place the order only after the owner approved it. Use the order id from the approval so a retry
+  never orders twice. Tell the customer when the status changes.
+model: {name: gemini-3.5-flash-lite, max_output_tokens: 300, max_calls_per_day: 20, max_turns: 1, deterministic_only: true}
+tools:
+  - {name: submit_order, tier: wait_for_owner, note: "runs only with an approval id"}
+  - {name: order_status, tier: act}
+  - {name: send_status_update, tier: act}
+context_recipe:
+  sources:
+    - {source: approval.record, form: "approved order fields", max_chars: 800}
+    - {source: product.delivery_channel, form: "channel kind and tools", max_chars: 300}
+  keep_out: ["conversation history", "other prospects"]
+  total_max_chars: 1500
+memory_scopes: {read: [work, business], write: [work]}
+triggers: [pilot_approved, order_status_changed, heartbeat]
+skills: []
+evals: [pilot-ordered-once-after-restart]
+lineage:
+  - {version: 1, by: developer, at: "2026-12-24", why: "first version; deterministic, since ordering must be exact and repeatable"}

@@ -1,0 +1,19 @@
+id: follow-up-1
+version: 1
+status: approved
+purpose: follow_up
+follow_up_number: 1
+product: any
+approved_by: vdh-owner
+subject: "Re: {last_subject}"
+body: |
+  Hi {first_name},
+
+  A short follow-up on my note from {last_sent_day}. {evidence_line}
+
+  If a call is not useful right now, a one-word "later" is fine, and "stop" ends our messages.
+
+  {sign}
+model_slots: []
+lineage:
+  - {version: 1, by: vdh-owner, at: "2026-12-24", why: "first follow-up, no model text"}

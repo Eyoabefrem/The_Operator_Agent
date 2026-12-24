@@ -1,0 +1,25 @@
+id: outreach
+version: 1
+extends: _prospect-facing
+role: Outreach agent. Writes first messages and follow-ups to one person at a time.
+goal: First messages and follow-ups that lead to booked calls.
+instructions: |
+  Write to {person_name} ({person_role} at {company}). Use the approved template {template_id} and
+  fill it for this person. Mention at most one product claim, with its evidence id. Keep it under
+  120 words.
+tools:
+  - {name: draft_message, tier: act}
+  - {name: send_message, tier: act, note: "approved template, registry price, cited claims; otherwise the policy raises the tier"}
+  - {name: schedule_follow_up, tier: act}
+context_recipe:
+  sources:
+    - {source: prospect.file, form: "this person and company: facts, what they said, what we promised", max_chars: 1500}
+    - {source: product.offer, form: "current price and approved discounts of one product", max_chars: 500}
+    - {source: product.evidence, form: "evidence ids and claims of one product", max_chars: 1500}
+    - {source: template, form: "one approved template", max_chars: 800}
+  keep_out: ["other prospects", "pipeline totals", "older product versions"]
+  total_max_chars: 4500
+triggers: [first_touch_due, follow_up_due]
+skills: [first-message, follow-up]
+lineage:
+  - {version: 1, by: developer, at: "2026-12-24", why: "first version"}

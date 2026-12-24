@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "agent.schema.json",
+  "title": "Agent entry",
+  "description": "One agent as data. An entry may extend a base entry; the merged record must satisfy the 'resolved' rules checked by the loader.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "version", "lineage"],
+  "properties": {
+    "id": {"type": "string", "pattern": "^_?[a-z][a-z0-9-]{1,40}$"},
+    "version": {"type": "integer", "minimum": 1},
+    "extends": {"type": ["string", "null"]},
+    "abstract": {"type": "boolean", "description": "a base entry that is never run"},
+    "role": {"type": "string"},
+    "goal": {"type": "string"},
+    "instructions": {"type": "string", "description": "template; {slots} are filled by the executor"},
+    "model": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {"type": "string"},
+        "max_output_tokens": {"type": "integer", "minimum": 64},
+        "max_calls_per_day": {"type": "integer", "minimum": 1},
+        "max_turns": {"type": "integer", "minimum": 1},
+        "deterministic_only": {"type": "boolean", "description": "true: this agent never calls a model"}
+      }
+    },
+    "tools": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "tier"],
+        "properties": {
+          "name": {"type": "string"},
+          "tier": {"enum": ["act", "act_and_tell", "wait_for_owner", "never"]},
+          "note": {"type": "string"}
+        }
+      }
+    },
+    "context_recipe": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["source", "form", "max_chars"],
+            "properties": {
+              "source": {"type": "string"},
+              "form": {"type": "string"},
+              "max_chars": {"type": "integer", "minimum": 50}
+            }
+          }
+        },
+        "keep_out": {"type": "array", "items": {"type": "string"}},
+        "total_max_chars": {"type": "integer", "minimum": 200}
+      }
+    },
+    "memory_scopes": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "read": {"type": "array", "items": {"enum": ["prospect", "work", "business"]}},
+        "write": {"type": "array", "items": {"enum": ["prospect", "work", "business"]}}
+      }
+    },
+    "triggers": {"type": "array", "items": {"type": "string"}},
+    "skills": {"type": "array", "items": {"type": "string"}},
+    "evals": {"type": "array", "items": {"type": "string"}},
+    "lineage": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["version", "by", "at", "why"],
+        "properties": {"version": {"type": "integer"}, "by": {"type": "string"}, "at": {"type": "string"}, "why": {"type": "string"}, "evals_passed": {"type": "string"}}
+      }
+    }
+  }
+}

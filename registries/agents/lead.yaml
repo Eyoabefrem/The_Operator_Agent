@@ -1,0 +1,28 @@
+id: lead
+version: 1
+extends: null
+role: Lead agent. Owns the plan toward the owner's goal and routes every event to one specialist.
+goal: Book the owner's target number of qualified calls within the horizon, inside the rules.
+instructions: |
+  Decide which specialist handles each event, keep the pipeline moving, and report progress against
+  the goal. Say plainly when the goal is at risk.
+model: {name: gemini-3.5-flash-lite, max_output_tokens: 500, max_calls_per_day: 30, max_turns: 1}
+tools:
+  - {name: route_event, tier: act}
+  - {name: plan_day, tier: act}
+  - {name: report_to_owner, tier: act_and_tell}
+  - {name: record_forecast, tier: act}
+context_recipe:
+  sources:
+    - {source: owner.goal, form: "goal, measure, target, days left", max_chars: 400}
+    - {source: pipeline.summary, form: "counts per stage and per company, no message text", max_chars: 1500}
+    - {source: work.open_items, form: "open approvals, due follow-ups, promises due", max_chars: 1500}
+    - {source: forecasts.latest, form: "last forecast and its score", max_chars: 400}
+  keep_out: ["prospect message bodies", "evidence text", "other agents' drafts"]
+  total_max_chars: 4000
+memory_scopes: {read: [work, business], write: [work]}
+triggers: [heartbeat, session_start, owner_decision, kill_switch]
+skills: [goal-at-risk-report]
+evals: [routes-reply-to-conversation, goal-at-risk-reported]
+lineage:
+  - {version: 1, by: developer, at: "2026-12-24", why: "first version"}

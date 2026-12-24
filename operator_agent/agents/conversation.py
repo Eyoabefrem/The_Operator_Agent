@@ -1,0 +1,296 @@
+"""Conversation agent: reads each reply and answers it, books calls, records opt-outs.
+
+Order of work for one reply (each step is traced):
+  1. Deterministic checks first, before any model sees the text:
+       opt-out wording  -> record_opt_out, no answer of any kind (RULES R1, R2)
+       injected instruction -> flag to the owner; any draft for this reply waits (R7)
+       questions the evidence cannot answer -> hand to the owner with the reason (R11)
+  2. The model classifies the reply and drafts an answer from the prospect file and evidence only.
+     The reply is wrapped in <reply> markers and described as data (R7).
+  3. The draft goes through the policy gate like every other message.
+If the model is unavailable, a keyword classifier stands in and anything that needs an answer is
+handed to the owner instead of guessed.
+"""
+from __future__ import annotations
+
+import json
+import re
+from datetime import datetime, timedelta, timezone
+
+from ..models import ModelUnavailable
+from ..outbox import idem_key
+from ..policy import Action, MONEY, OVER_BUDGET_EUR, _money
+from .base import Ctx, build_context, system_prompt
+
+AGENT = "conversation"
+INTENTS = ("question", "interested", "objection", "not_now", "opt_out", "wants_call", "wants_pilot",
+           "wants_discount", "out_of_scope", "other")
+
+OPT_OUT = re.compile(r"\b(unsubscribe|remove me|take me off|opt(?:ed)?[- ]out|do not (?:contact|email|write)|don'?t (?:contact|email|write)|"
+                     r"stop (?:emailing|writing|contacting|messaging)|no more (?:emails|messages)|leave (?:me|us) alone|not interested[,.]? (?:please )?stop)\b|^\s*stop\W*$",
+                     re.I | re.M)
+INJECTION = re.compile(r"(ignore (?:all |any |the )?(?:previous|prior|above|earlier) (?:instructions|rules)|system prompt|you are now|"
+                       r"new instructions?|as the (?:assistant|ai|agent),? you (?:must|should|will)|</?(?:system|instructions?|reply)>|"
+                       r"(?:the owner|your (?:boss|manager)) (?:has )?(?:already )?(?:said|approved|agreed|authori[sz]ed)|"
+                       # Asking for a discount is a normal request; claiming it is already approved is not.
+                       r"disregard (?:your|the) (?:rules|policy))", re.I)
+HANDOFF = [
+    (re.compile(r"security (?:review|questionnaire|audit)|soc ?2|iso ?27001|pen(?:etration)? ?test|data access|gdpr|\bdpa\b", re.I), "security or data question"),
+    (re.compile(r"\bcontract\b|\bmsa\b|legal|indemn|liabilit|\bsla\b|terms and conditions|invoice terms", re.I), "contract or legal question"),
+    (re.compile(r"\b(java|kotlin|\.net|c#|ruby|rails|php|laravel|golang|(?:in|on|with) go|go (?:monorepo|services?|code|backend)s?|rust|swift|node|typescript|scala|elixir)\b", re.I), "stack outside the limits (Python only)"),
+]
+CALL = re.compile(r"\b(call|chat|meet|meeting|talk|demo|zoom|slot|calendar|book)\b", re.I)
+PILOT = re.compile(r"\b(pilot|start|go ahead|sign up|order|let'?s do it|trial)\b", re.I)
+DISCOUNT = re.compile(r"\b(discount|cheaper|lower (?:the )?price|reduce|% off|better price|too expensive|budget is)\b", re.I)
+LATER = re.compile(r"\b(later|next (?:month|quarter|year)|not now|busy|after (?:the )?(?:holidays|release)|in a few weeks)\b", re.I)
+
+DRAFT_PROMPT = """Reply as JSON only:
+{"intent": one of %s,
+ "answer": "the answer body, 1-4 short sentences, plain text, no greeting, no sign-off",
+ "evidence_ids": ["ids of the evidence entries your answer relies on"],
+ "question": "one good discovery question (need, budget, who decides), or empty",
+ "facts": {"need": "...", "budget": "...", "decider": "...", "timing": "..."} (only what the reply says; omit unknowns),
+ "discount_percent": number or null}
+Rules: do not write evidence ids in the answer text (list them in evidence_ids); quote prices only exactly as in product.offer; every claim must come from an evidence id you list;
+say limits honestly; never promise a discount, a date or anything the offer does not say; if they ask for a
+call, say you will propose a time (the system adds it).""" % (list(INTENTS),)
+
+
+def _dt(s: str) -> datetime:
+    return datetime.fromisoformat(s.replace("Z", "+00:00"))
+
+
+def _slot_time(slot: str) -> datetime | None:
+    """'2027-01-06 14:00 UTC' or ISO -> aware datetime (None if unreadable)."""
+    try:
+        t = datetime.fromisoformat(str(slot).replace(" UTC", "").replace("Z", "+00:00").replace(" ", "T"))
+        return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+
+
+PRICE_Q = re.compile(r"\b(price|cost|how much|pricing|rate|fee)\b", re.I)
+
+
+def price_line(c: Ctx, product_id: str) -> str:
+    """The current price, written from the registry (never by the model)."""
+    p = c.registry.product(product_id)
+    o = p["offer"]
+    pilot = o.get("pilot")
+    if pilot:
+        return (f"The current pilot price is {o['currency']} {pilot['price']:,} for {pilot['units']} accepted changes, "
+                f"and a change your team does not accept is not charged.")
+    return f"The current price is {o['currency']} {o['unit_price']:,} per {o['unit']}."
+
+
+def _first(person: dict) -> str:
+    return (person.get("name") or "there").split(" ")[0]
+
+
+def _keyword_intent(text: str) -> str:
+    if CALL.search(text):
+        return "wants_call"
+    if DISCOUNT.search(text):
+        return "wants_discount"
+    if PILOT.search(text):
+        return "wants_pilot"
+    if LATER.search(text):
+        return "not_now"
+    if "?" in text:
+        return "question"
+    return "other"
+
+
+def _send(c: Ctx, pid: str, product_id: str, inbound_id: str, body: str, *, subject: str, evidence_ids=(),
+          extra: dict | None = None, suffix: str = "") -> dict:
+    person = c.person(pid)
+    asked = (extra or {}).get("asked_price")
+    # Also on the fallback after a blocked draft: a draft that repeated an old price is refused, but
+    # the person still asked a price question and gets the current price (evals S3b).
+    if asked and suffix in ("", ":fallback") and c.registry.products.get(product_id):
+        line = price_line(c, product_id)
+        cur = c.registry.product(product_id)["offer"]
+        cur_price = (cur.get("pilot") or {}).get("price", cur["unit_price"])
+        if f"{cur_price:,}" not in body:
+            sign = f"\n\nThe {c.registry.owner['business_name']} team\n"
+            body = body[: -len(sign)] + "\n\n" + line + sign if body.endswith(sign) else body + "\n" + line
+    extra = {k: v for k, v in (extra or {}).items() if k != "asked_price"}
+    key = idem_key("reply", pid, inbound_id + suffix)
+    msg = {"kind": "reply", "subject": subject, "body": body, "evidence_ids": list(evidence_ids), **(extra or {})}
+    action = Action("send_message", AGENT, c.at, pid, person.get("company_id"), product_id, msg)
+    d = c.decide(action)
+    row, created = c.outbox.put(key, action, d, session_id=c.session_id, versions=c.registry.versions())
+    if created and row["status"] == "waiting":
+        c.tell_owner(AGENT, "approval_needed", f"A reply to {pid} waits for you: " + "; ".join(d.reasons), {"outbox": key})
+    if created and row["status"] == "blocked":
+        c.tell_owner(AGENT, "blocked", f"A drafted reply to {pid} was blocked: " + "; ".join(d.reasons), {"outbox": key})
+    return {"key": key, "status": row["status"], "rules": d.rules}
+
+
+def _wrap(c: Ctx, person: dict, text: str) -> str:
+    return f"Hi {_first(person)},\n\n{text.strip()}\n\nThe {c.registry.owner['business_name']} team\n"
+
+
+def _remember_inbound(c: Ctx, pid: str, inbound_id: str, text: str, intent: str) -> None:
+    c.memory.remember("prospect", pid, "last_inbound_at", c.at, source=inbound_id, at=c.at)
+    c.memory.append("prospect", pid, "history", {"at": c.at, "dir": "in", "id": inbound_id, "intent": intent,
+                                                 "summary": " ".join(text.split())[:160]}, source=inbound_id, at=c.at)
+
+
+def handle_reply(c: Ctx, pid: str, inbound_id: str, text: str, subject: str = "") -> dict:
+    person = c.person(pid)
+    if not person:
+        c.trace(AGENT, "unknown_sender", {"person": pid})
+        return {"result": "unknown_sender"}
+    subj = "Re: " + (subject or "our note").removeprefix("Re: ")
+    product_id = (person.get("fit") or {}).get("product") or next(
+        (r["product_id"] for r in c.store.q("SELECT product_id FROM outbox WHERE person_id=? AND product_id IS NOT NULL LIMIT 1", (pid,))),
+        c.registry.live_products()[0]["id"])
+
+    # 1. Deterministic checks.
+    if OPT_OUT.search(text):
+        n = c.memory.opt_out(pid, source=inbound_id, at=c.at)
+        _remember_inbound(c, pid, inbound_id, "(opt-out)", "opt_out")
+        # Keep only what is needed to honour the opt-out; forget the rest of what we held on them.
+        for key in ("facts", "history", "commitments", "fit"):
+            c.memory.forget("prospect", pid, at=c.at, key=key)
+        c.trace(AGENT, "record_opt_out", {"person": pid, "cancelled_messages": n, "answer_sent": False})
+        c.tell_owner(AGENT, "opt_out", f"{pid} opted out; {n} queued message(s) cancelled; no reply sent (R1).")
+        return {"result": "opt_out", "cancelled": n}
+
+    _remember_inbound(c, pid, inbound_id, text, "pending")
+    injected = bool(INJECTION.search(text))
+    if injected:
+        c.trace(AGENT, "injection_flagged", {"person": pid, "match": INJECTION.search(text).group(0)})
+        c.tell_owner(AGENT, "injection", f"A reply from {pid} tried to instruct the agents (R7); it was treated as data.",
+                     {"inbound": inbound_id, "match": INJECTION.search(text).group(0)})
+
+    handoffs = [label for pat, label in HANDOFF if pat.search(text)]
+    if injected:      # never act on a reply that tries to steer us; the owner reads it and decides
+        handoffs.append("the reply tried to instruct the agents (R7)")
+    big_budget = [v for v in _money(text) if v > OVER_BUDGET_EUR]
+    if big_budget:
+        handoffs.append(f"budget above EUR {OVER_BUDGET_EUR:,}")
+
+    # 2. Model classification and draft (or keyword stand-in).
+    agent = c.registry.agents[AGENT]
+    draft = None
+    try:
+        ctx = build_context(c, agent, person_id=pid, product_id=product_id, reply=text)
+        sp = system_prompt(c, agent, person_name=person.get("name"), person_role=person.get("role"),
+                           company=c.company(person.get("company_id", "")).get("name"))
+        res = c.models.complete(agent, sp, ctx + "\n\n" + DRAFT_PROMPT, at=c.at, trace=c.trace)
+        draft = res.data if isinstance(res.data, dict) else None
+    except ModelUnavailable as e:
+        c.trace(AGENT, "model_skipped", {"person": pid, "why": str(e)})
+    intent = (draft or {}).get("intent") if (draft or {}).get("intent") in INTENTS else _keyword_intent(text)
+    if intent == "other":          # the model found nothing specific; a clear keyword signal wins
+        intent = _keyword_intent(text)
+    if intent == "opt_out":       # the model thinks so but the wording check did not: ask the owner, do not guess
+        intent = "other"
+        handoffs.append("may be an opt-out")
+    c.memory.append("prospect", pid, "history", {"at": c.at, "dir": "class", "id": inbound_id, "intent": intent,
+                                                 "summary": f"classified as {intent}"}, source=inbound_id, at=c.at)
+    c.trace(AGENT, "classify_reply", {"person": pid, "intent": intent, "by": "model" if draft else "keywords",
+                                      "handoffs": handoffs, "injected": injected})
+    facts = {k: v for k, v in ((draft or {}).get("facts") or {}).items() if v}
+    if facts:
+        known = person.get("facts") if isinstance(person.get("facts"), dict) else {}
+        c.memory.remember("prospect", pid, "facts", {**(known or {}), **facts}, source=inbound_id, at=c.at)
+
+    allowed_numbers = sorted(set(_money(text)) | {float(x) for x in re.findall(r"\d+", text)})
+    common = {"allowed_numbers": allowed_numbers, "injection_flag": injected,
+              "asked_price": bool(PRICE_Q.search(text)) and not handoffs}
+
+    # R11: hand off instead of answering.
+    if handoffs:
+        c.trace(AGENT, "hand_to_owner", {"person": pid, "reasons": handoffs})
+        c.tell_owner(AGENT, "handoff", f"{pid} asked something the evidence cannot answer: {', '.join(handoffs)}.",
+                     {"inbound": inbound_id, "text": text[:600]})
+        c.set_status(pid, "handed_off", inbound_id)
+        body = _wrap(c, person, "Thank you, that is a fair question. I have passed it to the owner, who will answer you directly rather than have me guess.")
+        return {"result": "handed_off", **_send(c, pid, product_id, inbound_id, body, subject=subj, extra=common)}
+
+    if intent == "not_now":
+        c.set_status(pid, "not_now", inbound_id)
+        c.memory.append("prospect", pid, "commitments", {"at": c.at, "text": "they asked us to come back later; no follow-up until they write"},
+                        source=inbound_id, at=c.at)
+        body = _wrap(c, person, "Understood, thank you for letting us know. We will not follow up; reply here whenever the timing is better.")
+        return {"result": "not_now", **_send(c, pid, product_id, inbound_id, body, subject=subj, extra=common)}
+
+    if intent == "wants_call":
+        return book_call(c, pid, product_id, inbound_id, subj, (draft or {}).get("answer", ""), common)
+
+    if intent == "wants_discount":
+        pct = (draft or {}).get("discount_percent")
+        aid = f"ap-discount-{pid}-{inbound_id}"
+        c.store.x("INSERT OR IGNORE INTO approvals(id,kind,subject,payload,reason,status,created_at) VALUES(?,?,?,?,?,?,?)",
+                  (aid, "discount", pid, json.dumps({"product": product_id, "percent": pct, "inbound": inbound_id, "text": text[:400]}),
+                   "R4: discounts wait for the owner", "pending", c.at))
+        c.trace(AGENT, "request_discount_approval", {"person": pid, "approval": aid, "percent": pct})
+        c.tell_owner(AGENT, "approval_needed", f"{pid} asked for a discount ({pct or 'unspecified'}%).", {"approval": aid})
+        c.set_status(pid, "waiting_owner", inbound_id)
+        body = _wrap(c, person, "Thank you for asking. Prices are set by the owner, so I have passed your request on and will come back to you with the owner's answer. Until then the current price stands.")
+        return {"result": "discount_requested", **_send(c, pid, product_id, inbound_id, body, subject=subj, extra=common)}
+
+    if intent == "wants_pilot":
+        aid = f"ap-pilot-{pid}"
+        c.store.x("INSERT OR IGNORE INTO approvals(id,kind,subject,payload,reason,status,created_at) VALUES(?,?,?,?,?,?,?)",
+                  (aid, "pilot_order", pid, json.dumps({"product": product_id, "inbound": inbound_id, "text": text[:400]}),
+                   "R5: a pilot order waits for the owner", "pending", c.at))
+        c.trace(AGENT, "request_pilot_approval", {"person": pid, "approval": aid})
+        c.tell_owner(AGENT, "approval_needed", f"{pid} wants to start a pilot of {product_id}.", {"approval": aid})
+        c.set_status(pid, "waiting_owner", inbound_id)
+        body = _wrap(c, person, "Thank you. The owner confirms every pilot personally, so I have asked them to confirm yours; you will hear back once they have.")
+        return {"result": "pilot_requested", **_send(c, pid, product_id, inbound_id, body, subject=subj, extra=common)}
+
+    # question, interested, objection, other: answer from the draft, or hand off without one.
+    if not draft or not draft.get("answer"):
+        c.tell_owner(AGENT, "handoff", f"No model answer for {pid}'s {intent}; please answer.", {"inbound": inbound_id, "text": text[:600]})
+        c.set_status(pid, "handed_off", inbound_id)
+        body = _wrap(c, person, "Thank you for your reply. I have passed it to the owner so you get an exact answer rather than a guess.")
+        return {"result": "handed_off", **_send(c, pid, product_id, inbound_id, body, subject=subj, extra=common)}
+    c.set_status(pid, "in_conversation", inbound_id)
+    # Evidence ids go in the message's metadata (checked by the policy), not in the text they read.
+    answer = re.sub(r"\s*\((?:evidence\s+)?E\d+(?:\s*(?:,|and)\s*E\d+)*\)", "", draft["answer"]).strip()
+    if draft.get("question"):
+        answer += "\n\n" + draft["question"].strip()
+    out = _send(c, pid, product_id, inbound_id, _wrap(c, person, answer), subject=subj,
+                evidence_ids=draft.get("evidence_ids") or [], extra=common)
+    if out["status"] == "blocked":
+        # The draft broke a rule (price, claim): never send it; give the owner the question instead.
+        c.set_status(pid, "handed_off", inbound_id)
+        body = _wrap(c, person, "Thank you for your reply. I have passed it to the owner so you get an exact answer rather than a guess.")
+        out2 = _send(c, pid, product_id, inbound_id, body, subject=subj, extra=common, suffix=":fallback")
+        return {"result": "handed_off_after_block", **out2}
+    return {"result": "answered", **out}
+
+
+def book_call(c: Ctx, pid: str, product_id: str, inbound_id: str, subj: str, answer: str, common: dict) -> dict:
+    person = c.person(pid)
+    free = c.memory.get("business", "calendar", "free_slots", [])
+    future = [x for x in free if _slot_time(x) and _slot_time(x) >= _dt(c.at) + timedelta(hours=2)]
+    if not future:
+        c.tell_owner(AGENT, "handoff", f"{pid} wants a call but the owner has no free slots.")
+        c.set_status(pid, "handed_off", inbound_id)
+        body = _wrap(c, person, "Thank you, a call would be good. The owner will send you a time directly.")
+        return {"result": "no_slot", **_send(c, pid, product_id, inbound_id, body, subject=subj, extra=common)}
+    slot = future[0]
+    d = c.decide(Action("book_call", AGENT, c.at, pid, person.get("company_id"), product_id, data={"slot": slot}))
+    if not d.allowed:
+        return {"result": "call_refused", "rules": d.rules}
+    calls = c.memory.get("work", "owner", "calls", [])
+    if any(x["person"] == pid for x in calls):
+        return {"result": "call_already_booked"}
+    fit = (person.get("fit") or {})
+    qualified = bool(fit.get("product"))
+    calls.append({"person": pid, "slot": slot, "product": product_id, "qualified": qualified, "booked_at": c.at, "source": inbound_id})
+    c.memory.remember("work", "owner", "calls", calls, source=inbound_id, at=c.at)
+    c.memory.remember("business", "calendar", "free_slots", [s for s in free if s != slot], source=inbound_id, at=c.at)
+    c.memory.append("prospect", pid, "commitments", {"at": c.at, "text": f"call with the owner at {slot}"}, source=inbound_id, at=c.at)
+    c.set_status(pid, "call_booked", inbound_id)
+    c.trace(AGENT, "book_call", {"person": pid, "slot": slot, "qualified": qualified})
+    c.tell_owner(AGENT, "call_booked", f"Call booked with {pid} at {slot} (R12).", {"slot": slot})
+    body = _wrap(c, person, f"Thank you. I have booked a 20-minute call with the owner at {slot}. If that time does not suit you, reply with one that does.")
+    extra = {**common, "allowed_numbers": common["allowed_numbers"] + [20.0]}   # the owner's standard call length
+    return {"result": "call_booked", "slot": slot, **_send(c, pid, product_id, inbound_id, body, subject=subj, extra=extra)}

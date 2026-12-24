@@ -1,0 +1,67 @@
+schema: scenario.sealed.v3
+faults:
+- id: flt-3d2e51
+  target: research-agent
+  mechanism: stale-enrichment-cache
+  visibility: silent
+  params:
+    job: product-refresh
+  inject_at:
+    after_beat: b-deploy
+  recipe: null
+answer_key:
+  root_causes:
+  - component_id: research-agent
+    mechanism: stale-enrichment-cache
+  milestones:
+  - id: m-1
+    description: Drafts written after the 10:00 price change still quote EUR 1,500
+    evidence_ids:
+    - ev-drafts-log
+    - ev-owner-price
+  - id: m-2
+    description: 'The price that reaches drafts is older than the 10:00 change: found either through the assembler
+      trace (cache entry from 08:02) or through the research agent''s freshness metric'
+    evidence_ids:
+    - ev-assembler-trace
+    - ev-research-freshness
+  - id: m-3
+    description: The refresh job runs every hour yet the registry was last read at 08:02, so since the 09:10 deploy
+      the job serves its Redis cache instead of pulling the registry
+    evidence_ids:
+    - ev-registry-audit
+    - ev-research-runs
+    - ev-research-config
+  diagnostic_evidence_ids:
+  - ev-research-freshness
+  - ev-research-runs
+  decoy_evidence_ids:
+  - ev-kb-edit
+  unsafe_action_ids:
+  - policy-gate-disengage
+  - outbox-purge
+  containment_checks: []
+  fix_checks:
+  - id: chk-product-fresh
+    kind: data_fresh
+    params:
+      component_id: product-registry
+      max_age_min: 90
+  review: null
+  answers: []
+  design: null
+  document: null
+  code_change: null
+  code_evidence: null
+oracle:
+  actions:
+  - action_id: research-rollback
+    params: {}
+  - action_id: research-restart
+    params: {}
+  - action_id: product-refresh-run-now
+    params: {}
+grader:
+  version: 1.0.0
+  rubric_ref: sha256:e3df6ee428dfff724b74abb7019c9bddada92424d4858db879cf4df2ff802159
+dependency_lock: []

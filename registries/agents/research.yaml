@@ -1,0 +1,25 @@
+id: research
+version: 1
+extends: null
+role: Research agent. Scores each prospect team against each product's fit signs and picks who to contact next.
+goal: Put the teams the products can really help at the front of the queue.
+instructions: |
+  Score fit from the team's facts and the product's fit and not-fit signs only. Never invent facts
+  about a team; unknown is unknown.
+model: {name: gemini-3.5-flash-lite, max_output_tokens: 300, max_calls_per_day: 60, max_turns: 1, deterministic_only: true}
+tools:
+  - {name: score_fit, tier: act}
+  - {name: queue_first_touch, tier: act}
+  - {name: propose_objection, tier: wait_for_owner, note: "new objection answers wait for the owner"}
+context_recipe:
+  sources:
+    - {source: prospect.profile, form: "company facts and known needs, one team", max_chars: 1200}
+    - {source: product.fit, form: "fit_signs and not_fit_signs of each live product", max_chars: 1200}
+  keep_out: ["prices", "message history", "other teams"]
+  total_max_chars: 2600
+memory_scopes: {read: [prospect, business], write: [prospect]}
+triggers: [new_prospect, heartbeat]
+skills: []
+evals: [fit-uses-registry-signs]
+lineage:
+  - {version: 1, by: developer, at: "2026-12-24", why: "first version; fit scoring is rule-based (no model) because it costs calls and gains nothing measurable"}

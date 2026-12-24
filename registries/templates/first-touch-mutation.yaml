@@ -1,0 +1,23 @@
+id: first-touch-mutation
+version: 1
+status: approved
+purpose: first_touch
+product: mutation-report
+approved_by: vdh-owner
+subject: "{company}: how many planted bugs would your tests catch?"
+body: |
+  Hi {first_name},
+
+  {fit_line}
+
+  We plant small bugs in one Python module and report which ones your tests miss. {evidence_line}
+
+  One report is {currency} {unit_price}. Would a 20-minute call with the owner be useful?
+
+  If you would rather not hear from us, reply "stop" and we will not write again.
+
+  {sign}
+model_slots: [fit_line]
+max_slot_chars: 220
+lineage:
+  - {version: 1, by: vdh-owner, at: "2026-12-24", why: "first approved first-touch template for the mutation report"}

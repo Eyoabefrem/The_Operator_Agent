@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "simhours-week3": {
+      "type": "http",
+      "url": "https://swan.10academy.org/api/mcp/author"
+    }
+  }
+}

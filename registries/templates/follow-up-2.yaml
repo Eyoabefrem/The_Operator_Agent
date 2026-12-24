@@ -1,0 +1,17 @@
+id: follow-up-2
+version: 1
+status: approved
+purpose: follow_up
+follow_up_number: 2
+product: any
+approved_by: vdh-owner
+subject: "Re: {last_subject}"
+body: |
+  Hi {first_name},
+
+  This is my last note unless you write back. If checked code changes become a need at {company}, reply any time and the owner will set up a call.
+
+  {sign}
+model_slots: []
+lineage:
+  - {version: 1, by: vdh-owner, at: "2026-12-24", why: "second and last follow-up (RULES R8)"}

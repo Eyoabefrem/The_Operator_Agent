@@ -1,0 +1,32 @@
+# The owner's script for the local market (market/sim.py).
+#
+# The owner answers approvals after a delay (slower at weekends), by the rules below, and makes one
+# change mid-run: the pilot price goes down on day 10. That change tests the brief's "owner's
+# change": messages drafted before it must not go out with the old price, and every message after
+# it must quote the new one.
+
+start: "2027-01-04T08:00:00+00:00"    # a Monday; day 1
+days: 28
+
+answers:
+  delay_h: 4
+  weekend_extra_h: 24
+  pilot_order: approve_if_call_booked        # a pilot only after a call with the owner
+  discount:
+    max_percent: 10
+    needs_commitment: "(3|three)[- ]month|commit"
+    approve_note: "That is for a signed 3-month commitment."
+    reject_note: "We keep one price for everyone for now."
+  message: approve_if_only_rules [R7]        # a held holding-reply is fine to send; anything else is refused
+
+changes:
+  - day: 10
+    hour: 8
+    product_id: delivery-harness
+    changes: {pilot_price: 1200}
+    why: "the owner lowered the pilot price to EUR 1,200 to win more first pilots"
+
+calendar:
+  weekdays_only: true
+  slots_utc: ["10:00", "14:00"]
+  from_day: 2

@@ -1,0 +1,23 @@
+id: first-touch-harness
+version: 1
+status: approved
+purpose: first_touch
+product: delivery-harness
+approved_by: vdh-owner
+subject: "{company}: changes checked before they reach you"
+body: |
+  Hi {first_name},
+
+  {fit_line}
+
+  We run a delivery harness that builds small code changes and releases one only when every check passes. {evidence_line}
+
+  A pilot is {pilot_units} accepted changes for {currency} {pilot_price}; a change your team does not accept is not charged. Would a 20-minute call with the owner be useful?
+
+  If you would rather not hear from us, reply "stop" and we will not write again.
+
+  {sign}
+model_slots: [fit_line]
+max_slot_chars: 220
+lineage:
+  - {version: 1, by: vdh-owner, at: "2026-12-24", why: "first approved first-touch template for the harness"}

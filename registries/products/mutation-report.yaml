@@ -1,0 +1,50 @@
+# Product entry: a small second product. Adding it needed this file only, no code.
+id: mutation-report
+version: 1
+status: live
+owner: vdh-owner
+name: Check-coverage report (mutation test)
+delivers:
+  outcome: >-
+    A one-off report that plants small bugs in one module of a team's Python code, runs their tests
+    against each, and lists which planted bugs the tests missed.
+  for_whom: Small Python teams who want to know how much their tests would really catch.
+  fit_signs:
+    - a Python module with its own test suite
+    - a team unsure whether its tests would catch a real regression
+  not_fit_signs:
+    - no automated tests yet
+    - code outside Python
+offer:
+  unit: report
+  currency: EUR
+  unit_price: 250
+  approved_discounts: []
+evidence:
+  - id: E1
+    claim: The method was run on the harness's own refund engine and caught 13 of 15 planted bugs, with each miss explained.
+    file: docs/MUTATION.md
+    url: https://github.com/Eyoabefrem/Verified_Delivery_Harness/blob/60d8e5b/docs/MUTATION.md
+    measured_at: "2026-12-17"
+  - id: E2
+    claim: The mutation script plants one bug at a time, runs the checks, and restores the file.
+    file: scripts/mutate.py
+    url: https://github.com/Eyoabefrem/Verified_Delivery_Harness/blob/60d8e5b/scripts/mutate.py
+    measured_at: "2026-12-17"
+limits:
+  - So far it has only been run on the harness's own code, never on a customer's.
+  - Python only; one module per report.
+  - It reports what the tests miss; it does not write or fix tests.
+delivery_channel:
+  kind: email-report
+  note: The report is sent by email through the mail sandbox after the owner approves it.
+capacity:
+  pilots_at_once: 2
+  lead_time_days: 3
+objections:
+  - objection: Has this been done on code like ours?
+    answer: Not yet; it has only been run on the harness's own code, where it caught 13 of 15 planted bugs.
+    evidence_ids: [E1]
+agents: [lead, research, outreach, conversation]
+lineage:
+  - {version: 1, by: owner, at: "2026-12-24", why: "second product, added as a registry entry only"}

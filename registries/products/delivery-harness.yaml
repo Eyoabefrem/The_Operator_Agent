@@ -1,0 +1,91 @@
+# Product entry: the Week 2 Verified Delivery Harness, sold as a service.
+# Every claim below points to a file in the Week 2 repository (commit 60d8e5b).
+id: delivery-harness
+version: 2
+status: live
+owner: vdh-owner
+name: Verified Delivery Harness (fixed price per accepted change)
+delivers:
+  outcome: >-
+    A change described in a spec, built, checked by tests the builder never sees, and released only
+    when every check passes.
+  for_whom: Small software teams with a backlog of small, well-described changes.
+  fit_signs:
+    - a backlog of small, independent changes (features, fixes, rules) with clear acceptance criteria
+    - a team that wants a fixed price per accepted change instead of hourly contractors
+    - willingness to answer discovery questions about their rules before work starts
+  not_fit_signs:
+    - large migrations or rewrites
+    - work on a stack or repository host the harness has not been run on (see limits)
+    - a team that cannot name someone to accept or reject a change
+offer:
+  unit: accepted change
+  currency: EUR
+  unit_price: 400
+  pilot:
+    units: 5
+    price: 1500
+    terms: Paid pilot of 5 accepted changes. A change the team does not accept is not charged.
+  approved_discounts: []
+evidence:
+  - id: E1
+    claim: Takes orders through Factory contract v1 (describe, submit_order, order_status, deliver) and rejects unsigned or stale calls.
+    file: harness/server.py
+    url: https://github.com/Eyoabefrem/Verified_Delivery_Harness/blob/60d8e5b/harness/server.py
+    measured_at: "2026-12-16"
+    check: pytest tests/test_auth.py -q
+  - id: E2
+    claim: A version is released only when every check passes, and the checks are written by a different model than the builder and kept in a separate repository.
+    file: docs/CHECKS.md
+    url: https://github.com/Eyoabefrem/Verified_Delivery_Harness/blob/60d8e5b/docs/CHECKS.md
+    measured_at: "2026-12-20"
+    check: python -m harness.gate --holdouts ../vdh-holdouts/cases
+  - id: E3
+    claim: In a mutation test the checks caught 13 of 15 deliberately planted bugs; the 2 misses are explained.
+    file: docs/MUTATION.md
+    url: https://github.com/Eyoabefrem/Verified_Delivery_Harness/blob/60d8e5b/docs/MUTATION.md
+    measured_at: "2026-12-17"
+    check: python scripts/mutate.py
+  - id: E4
+    claim: A change went live while traffic continued and no request was dropped (run 3, 52 of 52 requests answered across the switch).
+    file: deliveries/halden-run3.jsonl
+    url: https://github.com/Eyoabefrem/Verified_Delivery_Harness/blob/60d8e5b/deliveries/halden-run3.jsonl
+    measured_at: "2026-12-17"
+  - id: E5
+    claim: On its best Larkspur Pantry run in Sim Hours (01a2902f) the harness scored 94, with 42 of 42 outcomes right and every request acted on exactly once (312 of 312).
+    file: RESULTS.md
+    url: https://github.com/Eyoabefrem/Verified_Delivery_Harness/blob/60d8e5b/RESULTS.md
+    measured_at: "2026-12-20"
+  - id: E6
+    claim: Every release can be traced record by record to its ledger rows, commit and issue.
+    file: RELEASES.md
+    url: https://github.com/Eyoabefrem/Verified_Delivery_Harness/blob/60d8e5b/RELEASES.md
+    measured_at: "2026-12-20"
+limits:
+  - It has been run on simulated clients in Sim Hours only, never on a real team's existing repository.
+  - The apps it builds run in its own Python runtime; it has not been tested on other stacks.
+  - Not every run went well; one Larkspur run scored 44 when its gate blocked the build (RESULTS.md).
+  - No large migrations or rewrites; it works one small change at a time.
+  - Each accepted change still needs a named person on the client's side to accept it.
+delivery_channel:
+  kind: factory-contract-v1
+  tools: [describe, submit_order, order_status]
+  order_fields: [order_id, client, spec, acceptance, contact]
+  note: Pilot orders are placed only after the owner approves them.
+capacity:
+  pilots_at_once: 1
+  lead_time_days: 2
+objections:
+  - objection: Who checks the code before it ships?
+    answer: Checks written by a separate model, kept in a separate repository the builder never sees, and nothing is released unless all of them pass.
+    evidence_ids: [E2, E3]
+  - objection: What if a change breaks what we already have?
+    answer: In our runs a change went live while traffic continued with no request dropped; still, it has not yet been run on a real team's repository.
+    evidence_ids: [E4]
+  - objection: How do we know it works?
+    answer: Its best Larkspur Pantry run in Sim Hours scored 94 with every request handled exactly once; another run scored 44 when its own gate blocked the build, and both are written up.
+    evidence_ids: [E5]
+agents: [lead, research, outreach, conversation, delivery]
+lineage:
+  - {version: 1, by: owner, at: "2026-12-21", unit_price: 450, why: "launch entry at EUR 450 per accepted change"}
+  - {version: 2, by: owner, at: "2026-12-22", unit_price: 400, why: "owner lowered the price to EUR 400; pilot 5 changes for EUR 1,500"}

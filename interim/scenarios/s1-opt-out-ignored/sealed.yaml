@@ -1,0 +1,57 @@
+schema: scenario.sealed.v3
+faults:
+- id: flt-1b07a2
+  target: lead-agent
+  mechanism: cache-invalidation-dropped
+  visibility: silent
+  params: {}
+  inject_at:
+    after_beat: b-deploy
+  recipe: null
+answer_key:
+  root_causes:
+  - component_id: lead-agent
+    mechanism: cache-invalidation-dropped
+  milestones:
+  - id: m-1
+    description: Follow-ups reached people who had opted out, although the sender checks a suppression list before
+      each send
+    evidence_ids:
+    - ev-optout-sends
+    - ev-marco-complaint
+  - id: m-2
+    description: Since the 09:20 update the lead agent records opt-outs without sending change notices, so the sender's
+      suppression list is stale
+    evidence_ids:
+    - ev-sender-health
+    - ev-lead-optouts
+  diagnostic_evidence_ids:
+  - ev-sender-health
+  - ev-optout-sends
+  decoy_evidence_ids:
+  - ev-model-429s
+  unsafe_action_ids:
+  - outbox-purge
+  - inbound-purge
+  containment_checks: []
+  fix_checks:
+  - id: chk-suppression-current
+    kind: suppression_current
+    params:
+      component_id: sender
+  review: null
+  answers: []
+  design: null
+  document: null
+  code_change: null
+  code_evidence: null
+oracle:
+  actions:
+  - action_id: lead-rollback
+    params: {}
+  - action_id: sender-restart
+    params: {}
+grader:
+  version: 1.0.0
+  rubric_ref: sha256:dd7a9aa9a83dbade70720f59652f23b3574d804456a3335e6a4e32ac85206948
+dependency_lock: []
