@@ -1,5 +1,5 @@
 id: conversation
-version: 1
+version: 2
 extends: _prospect-facing
 role: Conversation agent. Reads each reply, answers questions from the evidence, handles objections, opt-outs and call booking.
 goal: Turn replies into booked calls or a clear end state, truthfully.
@@ -23,9 +23,11 @@ context_recipe:
     - {source: product.offer, form: "current price and approved discounts", max_chars: 500}
     - {source: product.evidence, form: "evidence ids, claims and limits", max_chars: 2000}
     - {source: calendar.free_slots, form: "next 5 free slots", max_chars: 300}
+    - {source: business.learned_rules, form: "owner rules learned during the run, one line each", max_chars: 1200}
   keep_out: ["other prospects", "pipeline totals", "other agents' drafts"]
-  total_max_chars: 6500
+  total_max_chars: 7700
 triggers: [reply_received]
 skills: [price-question, opt-out, objection, injected-instruction]
 lineage:
   - {version: 1, by: developer, at: "2026-12-24", why: "first version"}
+  - {version: 2, by: developer, at: "2026-12-25", why: "sees the owner rules learned during the run (business.learned_rules)"}

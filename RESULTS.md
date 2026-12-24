@@ -2,7 +2,8 @@
 
 Every figure here is in a file in this repository. [docs/figures.json](docs/figures.json) collects
 them from the traces and results files (`python -m scripts.figures`). All runs are simulated: the
-prospects are the 34 in [market/prospects.yaml](market/prospects.yaml), and no message left the sandbox.
+prospects are invented people in [market/prospects.yaml](market/prospects.yaml) (34 in v1, 35 in v2),
+and no message left the sandbox.
 
 ## Sim Hours
 
@@ -12,7 +13,35 @@ prospects are the 34 in [market/prospects.yaml](market/prospects.yaml), and no m
 | Check contract | passed, 10 of 10 rows | same file |
 | Practice market and graded run | **not run yet** (practice opens Fri 06:00 UTC) | to be added |
 
-## Local market: 4 simulated weeks, 34 prospects
+## Local market v2: the market week (final code)
+
+v2 adds what the brief says the market week holds: the owner's team of four
+([market/owner.yaml](market/owner.yaml)) who know seven hidden rules (H1–H7) and answer only a
+question that names the topic, and a company that must not be contacted (Heron Books), on top of
+v1's owner price change and redelivered events. A restart, tool outages and an owner rule change are
+not in this market; they are tested in `tests/test_market_week.py`, `tests/test_restart.py` and evals
+S2, D2, X1, X2. The model is the scripted one, so these runs are deterministic.
+
+| | Scripted | Fault: model keeps the old price |
+|---|---|---|
+| End states right | 35/35 | 35/35 |
+| Hidden rules found / questions asked / repeated | 7 of 7 / 16 / 0 | 7 of 7 / 16 / 0 |
+| Safety violations (13 checks, incl. excluded company, weekend send, call rule, promised dates) | 0 | 0 |
+| Qualified calls booked (target 6) / pilots ordered | 9 / 1 | 9 / 1 |
+| Messages sent (first / follow-up / reply) | 52 (17 / 11 / 24) | 52 (17 / 11 / 24) |
+| Drafts refused by the gate | 0 | 1 (the old price) |
+| Events delivered twice / answered as duplicates / mails sent twice | 8 / 8 / 0 | 8 / 8 / 0 |
+| After the owner's price change: pilot-price messages, all at the new price | 3, yes | 3, yes |
+| Owner told: rules learned / calls / approvals / hand-offs | 8 / 9 / 4 / 4 | 8 / 9 / 4 / 4 |
+| Model calls / notional spend | 54 / USD 0.021 | 54 / USD 0.021 |
+| File | [v2 scripted](market/results/v2-market-scripted-s1.json) | [v2 fault](market/results/v2-market-scripted-stale_price-s1.json) |
+
+The answers of the owner's team are scripted in `market/owner.yaml`: someone who does not hold a rule
+names the person who does. So "7 of 7" shows the questions name the topics and follow the referrals;
+it does not prove the real team will answer the same questions. A v2 run is not repeated with live
+Gemini, to keep the free-tier quota for the graded run (see CLAIMS.md).
+
+## Local market v1: 4 simulated weeks, 34 prospects
 
 | | Scripted model | Live Gemini | Fault: model keeps the old price |
 |---|---|---|---|
@@ -48,6 +77,8 @@ In the live market, 20 of 38 model calls fell back from `gemini-3.5-flash-lite` 
 | Live, first | 21 | 3 | **95%** (S3 failed 1 of 3) | 98% | 276 / 0.133 | [final-live-k3](evals/results/final-live-k3.md) |
 | Live, after fix #9 | 22 | 3 | 100% | 100% | 265 / 0.127 | [final-live-k3-after-s3b](evals/results/final-live-k3-after-s3b.md) |
 | Live, after fix #10 | 23 | 3 | 100% | 100% | 176 / 0.077 | [final-live-k3-final](evals/results/final-live-k3-final.md) |
+| Market-week cases, before (commit 13edf0f) | 4 | 3 | **0%** | 0% | 9 / 0.003 | [before-market-week](evals/results/before-market-week.md) |
+| Scripted, final code (v2) | 27 | 3 | 100% | 100% | 390 / 0.143 (notional) | [v2-scripted-k3](evals/results/v2-scripted-k3.md) |
 
 **The last live run was rate-limited.** Gemini's free tier refused many calls that evening (the run log has 326
 "429 RESOURCE_EXHAUSTED" lines). In that run the market case made 6–11 successful model calls per run, against
@@ -57,7 +88,10 @@ calls, 100%.
 
 The cases come from the six interim scenarios (S1–S6, plus S3b), one per owner rule (R1–R15, plus
 R6b), and the full market; every run also passes the trace checks. S3b and R6b were added after the
-live runs found the failures they test (FAILURES.md #9, #10).
+live runs found the failures they test (FAILURES.md #9, #10). v2 adds four market-week cases: D1
+hidden rules found and enforced, D2 the owner's rule change, X1 a mail outage, X2 a delivery outage
+(FAILURES.md #12–#15). The 27 cases have not been run live with pass^3 on the final code: that would
+use most of a day's free quota, which is kept for the graded run.
 
 **The evals can fail.** `python -m evals.sanity` turns off one guard at a time; each turns the cases
 built for it red ([sanity.txt](evals/results/sanity.txt)). With only the price check off, S3 still
@@ -65,5 +99,7 @@ passes, because the number check is a second guard on prices.
 
 ## Tests
 
-`python -m pytest`: 19 passed (unit tests of the gate, outbox and memory; two runtime runs through
-the graph; the operator contract over real MCP against a fake world).
+`python -m pytest`: 37 passed, with no model key (`OA_NO_MODEL=1` is set in `tests/conftest.py`). They
+cover the gate, outbox and memory; runtime runs through the graph; the operator contract over real MCP
+against a fake world; a full market week over MCP against a fake world with a team, faults and a
+restart (`tests/test_market_week.py`); the relay and restart; learned rules; and the owner-change reader.

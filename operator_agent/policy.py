@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
+from . import rules as learned_rules
 from .memory import Memory
 from .registry import Registry
 from .store import Store
@@ -107,6 +108,16 @@ def _dt(at: str) -> datetime:
     return datetime.fromisoformat(at.replace("Z", "+00:00"))
 
 
+def _slot(s: str) -> datetime | None:
+    """A calendar slot as the world writes it: ISO, '...Z', or '2027-01-05 10:00 UTC'."""
+    t = s.strip().replace(" UTC", "+00:00").replace("Z", "+00:00")
+    try:
+        v = datetime.fromisoformat(t)
+    except ValueError:
+        return None
+    return v if v.tzinfo else v.replace(tzinfo=_dt("2000-01-01T00:00:00+00:00").tzinfo)
+
+
 class Policy:
     def __init__(self, registry: Registry, store: Store, memory: Memory):
         self.r = registry
@@ -151,7 +162,81 @@ class Policy:
         handler = getattr(self, f"_check_{a.kind}", None)
         if handler:
             handler(a, d, product)
+        if d.tier != "never":
+            self._learned(a, d, product)
         return d
+
+    # -- rules learned during the run (rules.py): they can only raise a tier ------------------
+    def _learned(self, a: Action, d: Decision, product: dict | None) -> None:
+        rs = learned_rules.learned(self.m)
+        msg = a.message or {}
+        body = (msg.get("subject") or "") + "\n" + (msg.get("body") or "")
+        is_msg = a.kind in ("send_message", "send_status_update")
+        touches = is_msg or a.kind in ("book_call", "ask_person")
+        who = ""
+        if a.person_id:
+            co = a.company_id or self.m.get("prospect", a.person_id, "company_id") or ""
+            facts = self.m.get("prospect", a.person_id, "facts") or []
+            cfacts = self.m.get("prospect", co, "facts") or [] if co else []
+            who = " ".join(str(x) for x in [self.m.get("prospect", a.person_id, "name"), self.m.get("prospect", a.person_id, "email"),
+                                            self.m.get("prospect", a.person_id, "role"), self.m.get("prospect", co, "name") if co else "",
+                                            co.removeprefix("c-").replace("-", " "),
+                                            *(facts if isinstance(facts, list) else [facts]),
+                                            *(cfacts if isinstance(cfacts, list) else [cfacts])] if x)
+        has_money = bool(_money(body))
+        # An action that already carries the owner's yes (an approved pilot order) satisfies any learned
+        # "needs the owner's approval" rule; asking again would block it forever.
+        owner_said_yes = False
+        if a.data.get("approval_id"):
+            ok = self.s.q("SELECT 1 FROM approvals WHERE id=? AND status IN ('approved','used')", (a.data["approval_id"],))
+            owner_said_yes = bool(ok)
+        for r in rs:
+            k, tgt, val = r["kind"], r.get("target") or "", r.get("value")
+            tag = f"{r['id']} ({r['by']})"
+            if k == "do_not_contact" and touches and a.person_id and learned_rules.target_matches(tgt, who):
+                d.raise_to("never", r["id"], f"{tag}: do not contact {tgt!r}")
+            elif k == "claim_limit" and is_msg and learned_rules.claim_hit(tgt, body):
+                d.raise_to("never", r["id"], f"{tag}: never claim {tgt!r}")
+            elif k == "needs_approval" and not owner_said_yes and learned_rules.approval_applies(
+                    tgt, action=a.kind, msg_kind=msg.get("kind"), has_money=has_money, who=who):
+                d.raise_to("wait_for_owner", r["id"], f"{tag}: {tgt!r} needs the owner's approval")
+            elif k == "contact_window" and is_msg and isinstance(val, dict):
+                hold = learned_rules.window_hold(val, a.at)
+                if hold:
+                    d.defer_until = max(d.defer_until or "", hold)
+                    d.rules.append(r["id"])
+                    d.reasons.append(f"{tag}: outside the contact window; next allowed at {hold}")
+            elif k == "call_rule" and a.kind == "book_call" and isinstance(val, dict) and a.data.get("slot"):
+                slot = _slot(str(a.data["slot"]))
+                if slot is None:
+                    d.raise_to("never", r["id"], f"{tag}: slot {a.data['slot']!r} cannot be read, so the call rule cannot be checked")
+                    continue
+                if val.get("min_notice_hours") and slot - _dt(a.at) < timedelta(hours=int(val["min_notice_hours"])):
+                    d.raise_to("never", r["id"], f"{tag}: calls need {val['min_notice_hours']} hours' notice")
+                if slot.strftime("%A").lower() in {x.lower().rstrip("s") for x in val.get("no_days") or []}:
+                    d.raise_to("never", r["id"], f"{tag}: no calls on {slot.strftime('%A')}")
+            elif k == "price" and is_msg and has_money and self._price_conflict(r):
+                d.raise_to("wait_for_owner", r["id"], f"{tag}: a price was stated that differs from the registry; the owner confirms priced messages")
+
+    def contact_forbidden(self, person_id: str, company_id: str | None, agent: str = "outreach") -> Decision | None:
+        """Before drafting anything: does a learned rule forbid contacting this person at all?"""
+        d = Decision("act")
+        self._learned(Action("book_call", agent, "1970-01-01T00:00:00+00:00", person_id, company_id), d, None)
+        hits = [i for i, r in enumerate(d.rules) if r.startswith("L") and d.tier == "never" and "do not contact" in d.reasons[i]]
+        return Decision("never", [d.rules[i] for i in hits], [d.reasons[i] for i in hits]) if hits else None
+
+    def _price_conflict(self, r: dict) -> bool:
+        """A learned price sentence that names an amount no live product has (a floor or cap is not one)."""
+        if re.search(r"\b(floor|minimum|min\.?|never below|not below|lowest|at least|cap|maximum|max\.?|discount|up to)\b", r.get("text", ""), re.I):
+            return False
+        current = set()
+        for p in self.r.products.values():
+            if p.get("status") == "live":
+                current.add(float(p["offer"]["unit_price"]))
+                if p["offer"].get("pilot"):
+                    current.add(float(p["offer"]["pilot"]["price"]))
+        amounts = _money(r.get("text", ""))
+        return bool(amounts) and any(v not in current for v in amounts)
 
     # -- send_message -------------------------------------------------------------------
     def _check_send_message(self, a: Action, d: Decision, product: dict | None) -> None:
@@ -249,8 +334,10 @@ class Policy:
             if wrote_since:
                 d.raise_to("never", "R8", "they replied; answer the reply instead of a follow-up")
             since_reply = [r for r in sent if r["kind"] == "follow_up" and (not last_in or r["sent_at"] > last_in)]
-            if len(since_reply) >= MAX_FOLLOW_UPS:
-                d.raise_to("never", "R8", f"{len(since_reply)} follow-ups already sent without a reply")
+            cap = learned_rules.max_follow_ups(self.m, MAX_FOLLOW_UPS)
+            if len(since_reply) >= cap:
+                d.raise_to("never", "R8" if cap == MAX_FOLLOW_UPS else "R8+learned",
+                           f"{len(since_reply)} follow-ups already sent without a reply (limit {cap})")
 
         if kind == "first_touch":
             # R9: at most 10 first messages per (simulated) day.

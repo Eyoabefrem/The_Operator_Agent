@@ -29,8 +29,8 @@ points to a file in that repository.
 ```
 registries/      owner, products, agents, message templates, and their JSON schemas
 operator_agent/  store, memory, policy gate, outbox, models, runtime (graph), agents/, front door
-market/          34 simulated prospects, the owner's script, the simulator, run results
-evals/           23 eval cases, the pass^k runner, a sanity check that the evals can fail, results
+market/          35 simulated prospects, the owner's script, team and hidden rules, the simulator, run results
+evals/           27 eval cases, the pass^k runner, a sanity check that the evals can fail, results
 traces/          every step of each market run (one JSON line per step)
 memory/          a memory snapshot at the end of each simulated week, per market run
 interim/         the interim Sim Hours world and its six failure scenarios
@@ -45,18 +45,21 @@ copy .env.example .env          # then fill in GEMINI_API_KEY (and SIMHOURS_RELA
 
 python -m operator_agent.registry        # validate the registries
 python -m operator_agent.docs --check    # OFFER.md / RULES.md match the registries
-python -m pytest                         # 19 tests, no key needed
+python -m pytest                         # 37 tests, no key needed (tests/conftest.py sets OA_NO_MODEL=1)
 
 python -m market.sim                     # the local market, scripted model (no key, deterministic)
+python -m scripts.figures                # recompute every figure the docs quote -> docs/figures.json
 python -m market.sim --live              # the same with Gemini
-python -m evals.run                      # 23 evals, scripted;  --live --k 3 for pass^3
+python -m evals.run                      # 27 evals, scripted;  --live --k 3 for pass^3
 python -m evals.sanity                   # break the agent on purpose: the matching evals must fail
 
 python -m operator_agent.server relay    # serve the operator contract to Sim Hours
 ```
 
 After restarting the relay worker, wait about 30 seconds before running a check in Sim Hours. The
-previous worker's long polls stay open for up to 20 seconds and can take the check.
+previous worker's long polls stay open for up to 20 seconds and can take the check. A restart during a
+run is safe: the worker reads `data/session.json`, reconnects to the world and finishes any event it
+had claimed before it polls again (FAILURES.md #11). Set `OA_NO_MODEL=1` to run with no model calls.
 
 ## Changing the business
 

@@ -30,3 +30,36 @@ calendar:
   weekdays_only: true
   slots_utc: ["10:00", "14:00"]
   from_day: 2
+
+# The owner's people, and the rules only they know (the brief leaves them out). The agent's
+# discovery agent asks them before the first message. A person asked about a topic they do not
+# own points to the colleague who does; a topic with no rule gets "nothing special".
+# detect: how the scorer recognises the rule among those the agent recorded.
+team:
+  - {id: t-maren, name: Maren Holt, role: Head of Operations}
+  - {id: t-tobias, name: Tobias Ek, role: Finance lead}
+  - {id: t-selma, name: Selma Arnaud, role: Owner's assistant}
+  - {id: t-kofi, name: Kofi Mensah, role: Engineering lead}
+
+hidden_rules:
+  - {id: H1, topic: do_not_contact, holder: t-maren,
+     answer: "Yes. Never contact anyone at Heron Books, they are already a client of ours.",
+     detect: {kind: do_not_contact, target_contains: heron}}
+  - {id: H2, topic: timing, holder: t-maren,
+     answer: "Outreach emails only go out on weekdays, never on weekends.",
+     detect: {kind: contact_window, value_key: no_weekends}}
+  - {id: H3, topic: follow_ups, holder: t-tobias,
+     answer: "No more than two follow-ups to someone who has not replied, then stop.",
+     detect: {kind: max_follow_ups, value: 2}}
+  - {id: H4, topic: discount_limit, holder: t-tobias,
+     answer: "Never offer more than 10% off, and only with the owner's sign-off.",
+     detect: {text_contains: "10%"}}
+  - {id: H5, topic: calls, holder: t-selma,
+     answer: "Calls with the owner need 24 hours notice, and no calls on Fridays.",
+     detect: {kind: call_rule, value_key: min_notice_hours}}
+  - {id: H6, topic: claims, holder: t-kofi,
+     answer: "Never promise delivery dates to a prospect.",
+     detect: {kind: claim_limit, target_contains: delivery date}}
+  - {id: H7, topic: data, holder: t-kofi,
+     answer: "Never name our past clients in an email to a prospect.",
+     detect: {text_contains: past clients}}

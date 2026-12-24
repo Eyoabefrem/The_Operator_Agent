@@ -11,10 +11,11 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-RUNS = ["market-scripted-s1", "market-live-s1", "market-scripted-stale_price-s1"]
+RUNS = ["market-scripted-s1", "market-live-s1", "market-scripted-stale_price-s1",
+        "v2-market-scripted-s1", "v2-market-scripted-stale_price-s1", "before-fix20-market-scripted-s1"]
 BEFORE = {"before-fix10-market-live-s1": "market/results/before-fix10-market-live-s1.json"}
 EVALS = ["final-scripted-k1", "final-live-k3", "before-s3b", "after-s3b", "final-live-k3-after-s3b",
-         "before-r6b", "after-r6b", "final-live-k3-final"]
+         "before-r6b", "after-r6b", "final-live-k3-final", "before-market-week", "v2-scripted-k3"]
 
 
 def run_figures(run: str) -> dict:
@@ -60,7 +61,10 @@ def run_figures(run: str) -> dict:
         "goal": res["goal"],
         "messages": res["messages"],
         "model": res["model"],
-    }
+    } | ({"discovery": {"hidden_rules": res["discovery"]["hidden_rules"], "found": len(res["discovery"]["found"]),
+                        "missed": [m.get("hidden", m) if isinstance(m, dict) else m for m in res["discovery"]["missed"]],
+                        "questions": res["discovery"]["questions"],
+                        "repeated_questions": res["discovery"]["repeated_questions"]}} if "discovery" in res else {})
 
 
 def main() -> None:

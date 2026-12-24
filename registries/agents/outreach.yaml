@@ -1,5 +1,5 @@
 id: outreach
-version: 1
+version: 2
 extends: _prospect-facing
 role: Outreach agent. Writes first messages and follow-ups to one person at a time.
 goal: First messages and follow-ups that lead to booked calls.
@@ -17,9 +17,11 @@ context_recipe:
     - {source: product.offer, form: "current price and approved discounts of one product", max_chars: 500}
     - {source: product.evidence, form: "evidence ids and claims of one product", max_chars: 1500}
     - {source: template, form: "one approved template", max_chars: 800}
+    - {source: business.learned_rules, form: "owner rules learned during the run, one line each", max_chars: 1200}
   keep_out: ["other prospects", "pipeline totals", "older product versions"]
-  total_max_chars: 4500
+  total_max_chars: 5700
 triggers: [first_touch_due, follow_up_due]
 skills: [first-message, follow-up]
 lineage:
   - {version: 1, by: developer, at: "2026-12-24", why: "first version"}
+  - {version: 2, by: developer, at: "2026-12-25", why: "sees the owner rules learned during the run (business.learned_rules)"}

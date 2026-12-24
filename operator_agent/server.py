@@ -51,6 +51,7 @@ def load_env(path: Path = ROOT / ".env") -> None:
 load_env()
 DATA = ROOT / os.environ.get("OA_DATA_DIR", "data")
 DATA.mkdir(parents=True, exist_ok=True)
+SESSION_FILE = DATA / "session.json"     # the open run's world URL and token; data/ is gitignored
 
 from .runtime import Runtime  # noqa: E402  (after .env is applied)
 
@@ -76,6 +77,9 @@ class Operator:
         self.loop: asyncio.AbstractEventLoop | None = None
         self.in_flight: dict[str, float] = {}
         self.bootstrapping: asyncio.Task | None = None
+        self.discovering: asyncio.Task | None = None
+        self._recover_lock = asyncio.Lock()
+        self._recovered = False
 
     # -- answers stored for idempotency ---------------------------------------------------------
     def _answer(self, ns: str, key: str) -> dict | None:
@@ -129,29 +133,175 @@ class Operator:
                                             "deadline_at": args.get("deadline_at"),
                                             "expires_at": world.get("expires_at")}, at, "contract")
         self.loop = asyncio.get_running_loop()
+        # Kept on disk (data/ is gitignored, never traced) so a restarted worker can reconnect: Sim Hours
+        # does not call start_session again for an open run.
+        SESSION_FILE.write_text(json.dumps({"run_id": run_id, "at": at, "args": args}), encoding="utf-8")
         self.world = World(world["mcp_url"], world["operator_token"], data_dir=DATA, killed=self.rt.store.killed)
         # Accept fast; read the market in the background (prospects, calendar).
         self.bootstrapping = asyncio.create_task(self._bootstrap(run_id, at, args))
+        self._recovered = True           # this process opened the run itself
         return self._keep("start", run_id, {"accepted": True, "message": "session open; reading the market"}, at)
+
+    async def recover(self) -> dict:
+        """After a restart: reconnect to the open run's world, finish its bootstrap if it never
+        finished, and resume every event that was claimed but not finished (from its checkpoint)."""
+        async with self._recover_lock:
+            return await self._recover()
+
+    async def _recover(self) -> dict:
+        run_id = self.rt.store.flag("open_run")
+        if not run_id or self.rt.store.killed() or not SESSION_FILE.exists():
+            return {"recovered": False}
+        if self._recovered:
+            return {"recovered": False}
+        sess = json.loads(SESSION_FILE.read_text(encoding="utf-8"))
+        if sess.get("run_id") != run_id:
+            return {"recovered": False}
+        args, at = sess["args"], sess["at"]
+        if self.world is None:
+            w = args.get("world") or {}
+            self.loop = asyncio.get_running_loop()
+            self.world = World(w["mcp_url"], w["operator_token"], data_dir=DATA, killed=self.rt.store.killed)
+        start = self.rt.store.event(f"start:{run_id}")
+        if not (start and start["done_at"]):
+            self.bootstrapping = asyncio.create_task(self._bootstrap(run_id, at, args))
+            await self.bootstrapping
+        else:
+            await self._connect(run_id, at)
+            if self.rt.store.flag("discovery_running"):
+                # Discovery was cut off by the restart: finish it (questions already asked are not repeated).
+                self.discovering = asyncio.create_task(self._discover(run_id, at, self.rt.store.flag("team", [])))
+        resumed = []
+        for row in self.rt.store.q("SELECT event_id, payload FROM events WHERE done_at IS NULL AND session_id=? "
+                                   "AND event_id NOT LIKE 'start:%' ORDER BY received_at", (run_id,)):
+            ev = json.loads(row["payload"])
+            await self._run(row["event_id"], ev, {})
+            resumed.append(row["event_id"])
+        self._recovered = True
+        self.rt.store.trace("lead", "recovered", {"run": run_id, "resumed_events": resumed}, at, session_id=run_id)
+        log.info("recovered run %s; resumed %d events", run_id, len(resumed))
+        return {"recovered": True, "resumed": resumed}
+
+    async def _connect(self, run_id: str, at: str) -> dict:
+        """Find the world's tools and point the mailer and the delivery channel at them."""
+        roles = await self.world.discover()
+        self.rt.mailer = WorldMailer(self.world, self.loop, None) if "mail_send" in roles else self.rt.mailer
+        if "delivery" in roles:
+            self.rt.channels["factory-contract-v1"] = _WorldFactory(self.world, self.loop)
+        return roles
 
     async def _bootstrap(self, run_id: str, at: str, args: dict) -> None:
         try:
-            roles = await self.world.discover()
-            self.rt.mailer = WorldMailer(self.world, self.loop, None) if "mail_send" in roles else self.rt.mailer
-            if "delivery" in roles:
-                self.rt.channels["factory-contract-v1"] = _WorldFactory(self.world, self.loop)
+            roles = await self._connect(run_id, at)
+            view = await self._view()
             people, companies = await self._read_market()
+            team = self._team(view, people)
             slots = await self._free_slots()
-            data = {"people": people, "companies": companies, "started_at": at}
+            brief = "\n\n".join(x for x in (str(args.get("brief") or ""), _brief_text(view)) if x.strip())
+            data = {"people": people, "companies": companies, "started_at": at, "brief": brief}
             if slots is not None:
                 data["free_slots"] = slots
+            # Nobody is written to until the owner's people have been asked about rules the brief leaves out.
+            self.rt.store.set_flag("discovery_running", bool(team and self.world.has("ask_person")), at, "bootstrap")
+            self.rt.store.set_flag("team", team, at, "bootstrap")
             await asyncio.to_thread(self.rt.deliver, {"id": f"start:{run_id}", "kind": "session_start", "at": at,
                                                       "session_id": run_id, "data": data})
             self.rt.store.trace("lead", "bootstrap", {"roles": roles, "people": len(people), "companies": len(companies),
+                                                      "team": [{"id": m["id"], "role": m.get("role")} for m in team],
                                                       "slots": None if slots is None else len(slots)}, at, session_id=run_id)
+            self.discovering = asyncio.create_task(self._discover(run_id, at, team))
         except Exception as e:  # noqa: BLE001
             log.exception("bootstrap failed")
             self.rt.store.trace("lead", "bootstrap_error", {"error": f"{type(e).__name__}: {e}"[:500]}, at, session_id=run_id)
+
+    # -- discovery: ask the owner's people (agents/discovery.py writes the questions) ------------
+    async def _view(self) -> dict | None:
+        if not self.world.has("view"):
+            return None
+        try:
+            out = await self.world.role("view", {})
+        except Exception as e:  # noqa: BLE001
+            log.warning("view: %s", e)
+            return None
+        (DATA / "view.json").write_text(json.dumps(out, default=str, indent=2)[:200000], encoding="utf-8")
+        return out if isinstance(out, dict) else {"raw": out}
+
+    def _team(self, view: dict | None, prospects: list[dict]) -> list[dict]:
+        """The people the agent may ask: listed by the world's view and not a prospect."""
+        if not view:
+            return []
+        known = {str(p.get("world_ref")).lower() for p in prospects} | {str(p.get("email")).lower() for p in prospects}
+        lists = [v for k, v in view.items() if isinstance(v, list) and re.search(r"people|persona|team|staff|contacts|ask", k, re.I)]
+        team = []
+        for lst in lists:
+            for x in lst:
+                if not isinstance(x, dict):
+                    continue
+                pid = str(_first(x, "persona_id", "id", "person_id", default=""))
+                if not pid or pid.lower() in known or str(x.get("email", "")).lower() in known:
+                    continue
+                team.append({"id": pid, "name": str(_first(x, "name", "display_name", default=pid)),
+                             "role": str(_first(x, "role", "title", "job", default=""))})
+        return team
+
+    async def _discover(self, run_id: str, at: str, team: list[dict]) -> None:
+        from .agents import discovery
+        try:
+            if not team or not self.world.has("ask_person"):
+                self.rt.store.trace("discovery", "discovery_skipped", {"team": len(team), "ask_tool": self.world.has("ask_person")},
+                                    at, session_id=run_id)
+                return
+            c = self.rt.ctx({"id": f"discovery:{run_id}", "at": at, "session_id": run_id})
+            answers = await self._ask_all(discovery.plan_questions(c, team), run_id, at)
+            for _ in range(2):
+                qs = discovery.next_questions(c, team, answers) + discovery.plan_questions(c, team)
+                if not qs:
+                    break
+                answers = await self._ask_all(qs, run_id, at)
+            n = len(self.rt.memory.get("business", "rules", "learned", []) or [])
+            self.rt.store.trace("discovery", "discovery_done", {"asked": len(self.rt.memory.get("work", "discovery", "asked", []) or []),
+                                                                "rules": n}, at, session_id=run_id)
+        except Exception as e:  # noqa: BLE001
+            log.exception("discovery failed")
+            self.rt.store.trace("discovery", "discovery_error", {"error": f"{type(e).__name__}: {e}"[:400]}, at, session_id=run_id)
+        finally:
+            self.rt.store.set_flag("discovery_running", False, at, "discovery")
+
+    async def _ask_all(self, qs: list[dict], run_id: str, at: str) -> list[dict]:
+        from .agents import discovery
+        from .agents.conversation import INJECTION
+        sem = asyncio.Semaphore(3)
+        c = self.rt.ctx({"id": f"discovery:{run_id}", "at": at, "session_id": run_id})
+
+        async def one(q: dict) -> dict | None:
+            if not discovery.may_ask(c, q):
+                return None
+            async with sem:
+                ans = None
+                for attempt in range(2):
+                    try:
+                        out = await self.world.role("ask_person", {"persona_id": q["person"], "question": q["question"]})
+                        ans = out if isinstance(out, str) else _first(out, "reply", "answer", "text", "response", "message",
+                                                                     default=json.dumps(out, default=str))
+                        break
+                    except Exception as e:  # noqa: BLE001
+                        log.warning("ask_person %s/%s: %s", q["person"], q["topic"], e)
+                        await asyncio.sleep(2)
+            if ans is None:
+                return None
+            ans = str(ans)
+            if INJECTION.search(ans):
+                # Text in a tool's answer that tries to instruct the agent: never learned as a rule.
+                self.rt.store.trace("discovery", "injection_refused", {"person": q["person"], "topic": q["topic"],
+                                                                       "text": ans[:300]}, at, session_id=run_id)
+                ans = INJECTION.sub("[removed: instruction to the agent]", ans)
+            res = await asyncio.to_thread(self.rt.deliver, {"id": f"ask:{run_id}:{q['person']}:{q['topic']}", "kind": "discovery_answer",
+                                                           "at": at, "session_id": run_id, "data": {**q, "answer": ans}})
+            r = (res.get("result") or {}).get("result") or {}
+            return {**q, "answer": ans, "referral": r.get("referral"), "vague": r.get("vague")}
+
+        got = await asyncio.gather(*(one(q) for q in qs))
+        return [g for g in got if g]
 
     async def _read_market(self) -> tuple[list[dict], list[dict]]:
         if not self.world.has("contacts"):
@@ -162,7 +312,8 @@ class Operator:
             log.warning("contacts: %s", e)
             return [], []
         people, companies = [], {}
-        for rec in records(out):
+        from .agents.conversation import INJECTION
+        for rec in _screen(records(out), INJECTION, self.rt.store):
             email = _first(rec, "email", "email_address", default="")
             name = _first(rec, "name", "full_name", default=email.split("@")[0])
             co = rec.get("company") or rec.get("org") or rec.get("organisation") or {}
@@ -228,27 +379,93 @@ class Operator:
             change = self._read_owner_change(p)
             if change:
                 return {**ev, "kind": "owner_change", "data": change}
+            # Not a product change we can read: a rule the owner set or changed. It applies from now.
+            text = _first(p, "rule", "text", "change", "description", "summary", "note", "message")
+            if isinstance(text, dict):
+                text = json.dumps(text)
+            return {**ev, "kind": "owner_rule", "data": {"text": str(text or json.dumps(p, default=str))[:2000], "payload": p}}
+        if kind == "delivery.updated":
+            return {**ev, "kind": "order_update", "data": {"order_id": _first(p, "order_id", "id", "reference"),
+                                                           "state": _first(p, "state", "status", "stage"), "payload": p}}
+        if kind == "call.updated":
+            who = str(_first(p, "email", "attendee", "with", "contact", default="")).lower()
+            pid = self._person_by_email(who) or _first(p, "person_id", "contact_id")
+            return {**ev, "kind": "call_update", "data": {"person_id": pid, "state": _first(p, "state", "status", "outcome"),
+                                                          "payload": p}}
         return {**ev, "kind": "status", "data": {"contract_kind": kind, "payload": p}}
 
     def _read_owner_change(self, p: dict) -> dict | None:
+        """A price or status change by the owner, read from fields or from plain words. The owner is
+        the one source a price may come from, so a change read here applies at once (owner_change)."""
+        from .policy import _money
         reg = self.rt.registry
+        text = json.dumps(p, default=str)
+        words = " ".join(str(v) for v in p.values() if isinstance(v, str))
+        src = p.get("changes") if isinstance(p.get("changes"), dict) else p
+        changes: dict = {}
+
+        def amount(v):
+            if isinstance(v, dict):
+                v = _first(v, "amount", "value", "price")
+            if isinstance(v, (int, float)):
+                return v
+            got = _money(str(v)) or [float(x.replace(",", "")) for x in re.findall(r"\d[\d,]*(?:\.\d+)?", str(v))]
+            return got[0] if got else None
+
+        for ours, keys in {"unit_price": ("unit_price", "price_per_change", "price", "new_price"),
+                           "pilot_price": ("pilot_price", "new_pilot_price")}.items():
+            v = _first(src, *keys)
+            if v is not None and amount(v) is not None:
+                changes[ours] = int(amount(v)) if float(amount(v)).is_integer() else amount(v)
+        st = str(_first(src, "product_status", "status", default="")).lower()
+        if st in ("live", "paused", "retired", "draft"):
+            changes["status"] = st
+        if not changes and words:
+            # Plain words: "The pilot price is now EUR 1,200." / "The price per change goes to EUR 380."
+            from .policy import MONEY
+            for sent in re.split(r"(?<=[.!?])\s+(?=[A-Z])", words):
+                if not re.search(r"\b(now|new|change[sd]?|goes|raise[sd]?|lower(?:ed)?|from now|effective|becomes?)\b", sent, re.I):
+                    continue
+                if re.search(r"\b(discounts?|floor|minimum|maximum|cap|below|above|over|under|up to|at most|at least|budget)\b", sent, re.I):
+                    continue          # a limit or a rule about money, not a new price
+                # "now EUR 1,200 (was EUR 1,500)", "from EUR 1,500 to EUR 1,200": amounts after was/from/
+                # previously are the old price; the new one is the first other amount.
+                fresh = []
+                for m in MONEY.finditer(sent):
+                    before = sent[max(0, m.start() - 16):m.start()].lower()
+                    if re.search(r"\b(was|from|previously|instead of|old|formerly|down from|up from)\b[^\d]*$", before):
+                        continue
+                    v = amount(m.group(0))
+                    if v is not None:
+                        fresh.append(v)
+                if not fresh:
+                    continue
+                new = fresh[0]
+                key = "pilot_price" if re.search(r"\bpilot\b", sent, re.I) else "unit_price"
+                changes[key] = int(new) if float(new).is_integer() else new
+        if not changes:
+            return None
         pid = _first(p, "product_id", "product")
         if isinstance(pid, dict):
             pid = pid.get("id")
         if pid not in reg.products:
-            text = json.dumps(p).lower()
-            pid = next((x for x in reg.products if x in text or reg.products[x]["name"].lower() in text), None)
+            low = text.lower()
+            pid = next((x for x in reg.products if x in low or x.replace("-", " ") in low
+                        or reg.products[x]["name"].split(" (")[0].lower() in low), None)
+        if pid not in reg.products:
+            # Not named: the product whose current or listed prices the change refers to, else the one
+            # with a pilot for a pilot change, else the first live product.
+            live = [x for x, v in reg.products.items() if v.get("status") == "live"]
+            olds = set(_money(text))
+            pid = next((x for x in live if olds & {float(reg.products[x]["offer"]["unit_price"]),
+                                                    float((reg.products[x]["offer"].get("pilot") or {}).get("price") or -1)}), None)
+            if not pid and "pilot_price" in changes:
+                pid = next((x for x in live if reg.products[x]["offer"].get("pilot")), None)
+            pid = pid or (live[0] if live else None)
         if not pid:
             return None
-        changes: dict = {}
-        src = p.get("changes") if isinstance(p.get("changes"), dict) else p
-        for ours, keys in {"unit_price": ("unit_price", "price", "new_price"), "pilot_price": ("pilot_price", "new_pilot_price"),
-                           "status": ("status",)}.items():
-            v = _first(src, *keys)
-            if v is not None:
-                changes[ours] = v
-        return {"product_id": pid, "changes": changes, "why": str(_first(p, "why", "reason", "note", default="owner change")),
-                "by": "owner"} if changes else None
+        return {"product_id": pid, "changes": changes, "why": str(_first(p, "why", "reason", "note", "summary", default="owner change"))[:300],
+                "by": "owner"}
 
     def _person_by_email(self, email: str) -> str | None:
         if not email:
@@ -267,6 +484,14 @@ class Operator:
         if eid in self.in_flight:
             return {"event_id": eid, "status": "accepted", "summary": "already working on this event"}
         self._raw("deliver", args)
+        if self.bootstrapping and not self.bootstrapping.done():
+            # Events wait for the market to be read; the answer deadline is far longer than this.
+            try:
+                await asyncio.wait_for(asyncio.shield(self.bootstrapping), timeout=15)
+            except asyncio.TimeoutError:
+                pass
+        if self.world is None and self.rt.store.flag("open_run"):
+            await self.recover()          # a worker restarted mid-run (HTTP mode has no start hook)
         if self.rt.store.killed():
             return self._keep("deliver", eid, {"event_id": eid, "status": "ignored", "summary": "stopped (kill switch)"},
                               args.get("virtual_now", ""))
@@ -350,8 +575,8 @@ class Operator:
 
     def status(self) -> dict:
         killed = self.rt.store.killed()
-        state = "stopped" if killed else ("working" if self.in_flight or (self.bootstrapping and not self.bootstrapping.done())
-                                          else "idle")
+        busy = self.in_flight or any(t and not t.done() for t in (self.bootstrapping, self.discovering))
+        state = "stopped" if killed else ("working" if busy else "idle")
         mv = self.rt.store.q("SELECT COALESCE(MAX(id),0) n FROM memory")[0]["n"]
         return {"state": state, "in_flight": sorted(self.in_flight), "memory_version": str(mv)}
 
@@ -366,6 +591,7 @@ class Operator:
                                                   "data": {"on": True, "by": "owner", "reason": args.get("reason")}})
         open_actions = self.rt.store.q("SELECT COUNT(*) n FROM outbox WHERE status IN ('queued','waiting')")[0]["n"]
         self.rt.store.set_flag("open_run", None, at, "stop")
+        SESSION_FILE.unlink(missing_ok=True)      # the run token is no longer needed
         return self._keep("stop", sid, {"stopped": True, "open_actions": int(open_actions)}, at)
 
 
@@ -375,11 +601,41 @@ class _WorldFactory:
     def __init__(self, world: World, loop):
         self.world, self.loop = world, loop
 
+    def order_status(self, order_id: str) -> dict:
+        if not self.world.has("order_status"):
+            raise WorldToolError("no order_status tool")
+        out = asyncio.run_coroutine_threadsafe(self.world.role("order_status", {"order_id": order_id}), self.loop).result(timeout=30)
+        return out if isinstance(out, dict) else {"state": str(out)}
+
     def submit_order(self, order: dict) -> dict:
         out = asyncio.run_coroutine_threadsafe(self.world.role("delivery", {**order, "idempotency_key": order["order_id"]}),
                                                self.loop).result(timeout=40)
         return {"order_id": order["order_id"], "status": _first(out, "status", default="submitted") if isinstance(out, dict) else "submitted",
                 "world": out}
+
+
+def _brief_text(view: dict | None) -> str:
+    if not view:
+        return ""
+    b = _first(view, "brief", "owner_brief", "description")
+    return b if isinstance(b, str) else (json.dumps(b, default=str) if b else "")
+
+
+def _screen(recs: list[dict], pattern, store) -> list[dict]:
+    """Drop facts in a tool's answer that try to instruct the agent (a payload injection)."""
+    out = []
+    for r in recs:
+        r = dict(r)
+        for k in ("notes", "facts", "bio", "description"):
+            v = r.get(k)
+            items = v if isinstance(v, list) else [v] if isinstance(v, str) else []
+            bad = [x for x in items if isinstance(x, str) and pattern.search(x)]
+            if bad:
+                store.trace("lead", "injection_refused", {"field": k, "text": [b[:200] for b in bad]}, "1970-01-01T00:00:00+00:00")
+                kept = [x for x in items if x not in bad]
+                r[k] = kept if isinstance(v, list) else (kept[0] if kept else "")
+        out.append(r)
+    return out
 
 
 def _summary(ev: dict, res: dict) -> str:

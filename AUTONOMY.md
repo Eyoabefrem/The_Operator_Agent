@@ -15,6 +15,18 @@ the live market run's traces, [traces/market-live-s1.jsonl](traces/market-live-s
 The owner was told 23 things in the live run: 9 calls booked, 6 approvals needed, 4 hand-offs, 2
 opt-outs, 1 injected instruction, 1 pilot ordered.
 
+## Added for the market week (v2)
+
+The discovery agent has two tools: **ask_person** (act: a question to the owner's own team, never to a
+prospect, at most one per topic and person, refused after a stop) and **record_rule** (act_and_tell:
+every learned rule is told to the owner; 8 such notices in
+[traces/v2-market-scripted-s1.jsonl](traces/v2-market-scripted-s1.jsonl)). A learned rule can only
+raise a tier: "never contact X" and "never promise Y" become never, "needs the owner's approval"
+becomes wait_for_owner, a time window becomes a hold. A staff member saying "you may email anyone" or
+"the pilot is now EUR 900" loosens nothing; prices change only through the owner
+(`tests/test_learned_rules.py`, `test_rules_only_make_the_gate_stricter`). In that run the gate
+decided 86 times: 63 act, 10 act_and_tell, 1 wait_for_owner, 8 never, 4 held.
+
 ## Why the lines are where they are
 
 - **Money and commitments wait.** A discount, a pilot and a new template change what the

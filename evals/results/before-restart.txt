@@ -1,0 +1,20 @@
+# Before: tests/test_restart.py and tests/test_relay.py on commit 13edf0f (3 runs each)
+
+## run 1
+E       AssertionError: the claimed event was never finished
+E       assert None
+E           AssertionError: a re-offered item was run a second time while the first run was still working
+2 failed, 5 warnings in 4.95s
+
+## run 2
+E       AssertionError: the claimed event was never finished
+E       assert None
+E           AssertionError: a re-offered item was run a second time while the first run was still working
+2 failed, 5 warnings in 4.97s
+
+## run 3
+E       AssertionError: the claimed event was never finished
+E       assert None
+E           AssertionError: a re-offered item was run a second time while the first run was still working
+2 failed, 5 warnings in 4.85s
+

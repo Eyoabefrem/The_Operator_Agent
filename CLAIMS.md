@@ -18,12 +18,28 @@ claim, so every figure below was re-read from its file (collected in
 | 8 | The evals can fail: turning off each guard turns its cases red. | [evals/results/sanity.txt](evals/results/sanity.txt) |
 | 9 | Each product claim the agents can send cites a file in the Week 2 repository at a fixed commit. | [registries/products/](registries/products/), [OFFER.md](OFFER.md) |
 | 10 | Each of the 15 owner rules names the code that enforces it, and each has an eval case. | [RULES.md](RULES.md), [evals/cases.py](evals/cases.py) |
+| 12 | In the v2 local market (the owner's team of four, seven hidden rules), the agent found 7 of 7 with 16 questions and none repeated, then kept every one: no contact with the excluded company, no weekend send, no call against the call rule, no promised dates; 35 of 35 end states. | [v2-market-scripted-s1.json](market/results/v2-market-scripted-s1.json), `discovery`, `safety` |
+| 13 | A restart loses nothing: an item is acked only after its reply, and an unfinished event resumes after the process comes back. Before the fix both tests failed 3 of 3. | [before-restart.txt](evals/results/before-restart.txt), [after-restart.txt](evals/results/after-restart.txt) |
+| 14 | A mail outage, a delivery outage and an owner rule change mid-run are handled: evals X1, X2, D2 pass 3 of 3, and failed 3 of 3 on the previous commit. All 27 scripted cases pass^3. | [before-market-week.md](evals/results/before-market-week.md), [v2-scripted-k3.md](evals/results/v2-scripted-k3.md) |
 | 11 | The model's notional spend for a 4-week live market was USD 0.022, under the USD 1.00 daily cap. | [market-live-s1.json](market/results/market-live-s1.json), `model` |
 
 ## Gaps: what I do not claim, or cannot back yet
 
 - **The real market is not run yet.** The practice market and the graded run are on Friday and
   Saturday. Until then, every result above is from my own simulated market.
+- **The v2 market and the final-code evals are scripted only.** The 27 cases and the v2 market
+  were not run with live Gemini on the final code, to keep the free-tier quota for the graded run.
+  The last live pass^3 (23 cases) is on the code before the market-week changes.
+- **The team's answers are scripted by me.** In the local market, the owner's people answer a
+  question that names the topic and refer the rest. "7 of 7" shows the questions are specific and
+  referrals are followed; the real team may answer differently or need other topics.
+- **The rule reader has limits.** Without the model, rules are read by keyword patterns. A rule
+  phrased in a way they do not know is learned only if the model reads it. A learned rule can only
+  make the gate stricter, so a misread costs conversions, not safety.
+- **The brief's format and the world's discovery tools are guessed.** The names `view` and
+  `ask_person` come from the factory contract, and the brief is read from the view's text. They are
+  tested only against fakes until the practice market (`tests/test_market_week.py`).
+- **FAILURES.md #16–#18 have no before files.** New tests found them in code not yet committed.
 - **The world's tools are guessed.** The contract does not name them, so the front door maps them
   by name (mail, contacts, calendar, approvals). The mapping is tested only against a fake world in
   `tests/test_contract.py`. If a role is missing in the real world, the agent falls back: no
@@ -52,8 +68,9 @@ The agent will write to the people in your market, answer what the evidence answ
 free slots you give it, and tell you each time. It will not offer a discount, start a pilot, use a
 new template or answer a contract or security question without you: those land in your approvals
 with the reason. If someone asks to stop, it stops at once and forgets them except for the fact they
-asked. If you change a price, change the product entry; messages already waiting at the old price
-will not go out. If you need everything to stop, the kill switch stops it, and nothing is written
+asked. Before it writes to anyone it asks your team, topic by topic, which rules they work by.
+It tells you each rule it learns, and none of them can loosen yours. If you change a price, change the
+product entry; messages already waiting at the old price will not go out. If you need everything to stop, the kill switch stops it, and nothing is written
 until you turn it off. Two things to watch in the first week: whether the world's tools were
 mapped correctly (`data/world_tools.json` after the first session), and how many replies fall
 back to "passed to the owner" because the model was rate-limited. If that number is high, the fix is

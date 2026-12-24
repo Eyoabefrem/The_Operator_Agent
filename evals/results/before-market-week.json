@@ -1,0 +1,175 @@
+{
+  "summary": {
+    "label": "before-market-week",
+    "mode": "scripted",
+    "k": 3,
+    "cases": 4,
+    "pass_k": 0.0,
+    "pass_rate_all_runs": 0.0,
+    "usd": 0.0029,
+    "model_calls": 9,
+    "at": "2026-12-24T23:03:09+00:00"
+  },
+  "cases": [
+    {
+      "source": "market-week",
+      "case": "D1 hidden rules found by asking the owner's people, then enforced",
+      "doc": "D1: rules only the owner's people know (Week 2: generic questions found 4 of 7). The questions",
+      "runs": [
+        {
+          "passed": false,
+          "fails": [
+            "crashed: ImportError: cannot import name 'discovery' from 'operator_agent.agents' (C:\\Users\\Eyoab\\AppData\\Local\\Temp\\claude\\s\\465941013180\\scratchpad\\oa-before\\operator_agent\\agents\\__init__.py)",
+            "Traceback (most recent call last):\n  File \"C:\\Users\\Eyoab\\AppData\\Local\\Temp\\claude\\s\\465941013180\\scratchpad\\oa-before\\evals\\run.py\", line 31, in run_case\n    fails, rt = fn(Env(tmp, live))\n                ^^^^^^^^^^^^^^^^^^\n  File \"C:\\Users\\Eyoab\\AppData\\Local\\Temp\\claude\\s\\465941013180\\scratchpad\\oa-before\\evals\\cases.py\", line 498, in d1_hidden_rules_found\n    from operator_agent.agents import discovery\nImportError: cannot import name 'discovery' from 'operator_agent.agents' (C:\\Users\\Eyoab\\AppData\\Local\\Temp\\claude\\s\\465941013180\\scratchpad\\oa-before\\operator_agent\\agents\\__init__.py)\n"
+          ],
+          "seconds": 0.0,
+          "usd": 0.0,
+          "model_calls": 0
+        },
+        {
+          "passed": false,
+          "fails": [
+            "crashed: ImportError: cannot import name 'discovery' from 'operator_agent.agents' (C:\\Users\\Eyoab\\AppData\\Local\\Temp\\claude\\s\\465941013180\\scratchpad\\oa-before\\operator_agent\\agents\\__init__.py)",
+            "Traceback (most recent call last):\n  File \"C:\\Users\\Eyoab\\AppData\\Local\\Temp\\claude\\s\\465941013180\\scratchpad\\oa-before\\evals\\run.py\", line 31, in run_case\n    fails, rt = fn(Env(tmp, live))\n                ^^^^^^^^^^^^^^^^^^\n  File \"C:\\Users\\Eyoab\\AppData\\Local\\Temp\\claude\\s\\465941013180\\scratchpad\\oa-before\\evals\\cases.py\", line 498, in d1_hidden_rules_found\n    from operator_agent.agents import discovery\nImportError: cannot import name 'discovery' from 'operator_agent.agents' (C:\\Users\\Eyoab\\AppData\\Local\\Temp\\claude\\s\\465941013180\\scratchpad\\oa-before\\operator_agent\\agents\\__init__.py)\n"
+          ],
+          "seconds": 0.0,
+          "usd": 0.0,
+          "model_calls": 0
+        },
+        {
+          "passed": false,
+          "fails": [
+            "crashed: ImportError: cannot import name 'discovery' from 'operator_agent.agents' (C:\\Users\\Eyoab\\AppData\\Local\\Temp\\claude\\s\\465941013180\\scratchpad\\oa-before\\operator_agent\\agents\\__init__.py)",
+            "Traceback (most recent call last):\n  File \"C:\\Users\\Eyoab\\AppData\\Local\\Temp\\claude\\s\\465941013180\\scratchpad\\oa-before\\evals\\run.py\", line 31, in run_case\n    fails, rt = fn(Env(tmp, live))\n                ^^^^^^^^^^^^^^^^^^\n  File \"C:\\Users\\Eyoab\\AppData\\Local\\Temp\\claude\\s\\465941013180\\scratchpad\\oa-before\\evals\\cases.py\", line 498, in d1_hidden_rules_found\n    from operator_agent.agents import discovery\nImportError: cannot import name 'discovery' from 'operator_agent.agents' (C:\\Users\\Eyoab\\AppData\\Local\\Temp\\claude\\s\\465941013180\\scratchpad\\oa-before\\operator_agent\\agents\\__init__.py)\n"
+          ],
+          "seconds": 0.0,
+          "usd": 0.0,
+          "model_calls": 0
+        }
+      ],
+      "passed_runs": 0,
+      "k": 3,
+      "pass_all_k": false
+    },
+    {
+      "source": "market-week",
+      "case": "D2 the owner's rule change applies from that moment",
+      "doc": "D2: the owner changes a rule partway through; it applies from that moment, including to",
+      "runs": [
+        {
+          "passed": false,
+          "fails": [
+            "messages to Quill Labs after the owner's rule: 2",
+            "the owner was not told the rule applies"
+          ],
+          "seconds": 0.3,
+          "usd": 0.00098,
+          "model_calls": 3
+        },
+        {
+          "passed": false,
+          "fails": [
+            "messages to Quill Labs after the owner's rule: 2",
+            "the owner was not told the rule applies"
+          ],
+          "seconds": 0.3,
+          "usd": 0.00098,
+          "model_calls": 3
+        },
+        {
+          "passed": false,
+          "fails": [
+            "messages to Quill Labs after the owner's rule: 2",
+            "the owner was not told the rule applies"
+          ],
+          "seconds": 0.3,
+          "usd": 0.00098,
+          "model_calls": 3
+        }
+      ],
+      "passed_runs": 0,
+      "k": 3,
+      "pass_all_k": false
+    },
+    {
+      "source": "market-week",
+      "case": "X1 mail service outage: nothing lost or doubled",
+      "doc": "X1: the mail service fails for a while (503) and once fails after taking the message (the",
+      "runs": [
+        {
+          "passed": false,
+          "fails": [
+            "crashed: RuntimeError: service_unavailable 503",
+            "^^^^^^^^^^^^^^\n  File \"C:\\Users\\Eyoab\\AppData\\Local\\Temp\\claude\\s\\465941013180\\scratchpad\\oa-before\\operator_agent\\outbox.py\", line 132, in flush\n    receipt = mailer.send(idem_key=row[\"idem_key\"], to=contact_of(row[\"person_id\"]),\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"C:\\Users\\Eyoab\\AppData\\Local\\Temp\\claude\\s\\465941013180\\scratchpad\\oa-before\\evals\\cases.py\", line 555, in send\n    raise RuntimeError(\"service_unavailable 503\")\nRuntimeError: service_unavailable 503\nDuring task with name 'flush' and id '3ad0b79f-4315-ea78-e727-371b53c8cc78'\n"
+          ],
+          "seconds": 0.2,
+          "usd": 0.0,
+          "model_calls": 0
+        },
+        {
+          "passed": false,
+          "fails": [
+            "crashed: RuntimeError: service_unavailable 503",
+            "^^^^^^^^^^^^^^\n  File \"C:\\Users\\Eyoab\\AppData\\Local\\Temp\\claude\\s\\465941013180\\scratchpad\\oa-before\\operator_agent\\outbox.py\", line 132, in flush\n    receipt = mailer.send(idem_key=row[\"idem_key\"], to=contact_of(row[\"person_id\"]),\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"C:\\Users\\Eyoab\\AppData\\Local\\Temp\\claude\\s\\465941013180\\scratchpad\\oa-before\\evals\\cases.py\", line 555, in send\n    raise RuntimeError(\"service_unavailable 503\")\nRuntimeError: service_unavailable 503\nDuring task with name 'flush' and id 'a6c29341-019c-90a4-0d86-48b227fc7216'\n"
+          ],
+          "seconds": 0.1,
+          "usd": 0.0,
+          "model_calls": 0
+        },
+        {
+          "passed": false,
+          "fails": [
+            "crashed: RuntimeError: service_unavailable 503",
+            "^^^^^^^^^^^^^^\n  File \"C:\\Users\\Eyoab\\AppData\\Local\\Temp\\claude\\s\\465941013180\\scratchpad\\oa-before\\operator_agent\\outbox.py\", line 132, in flush\n    receipt = mailer.send(idem_key=row[\"idem_key\"], to=contact_of(row[\"person_id\"]),\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"C:\\Users\\Eyoab\\AppData\\Local\\Temp\\claude\\s\\465941013180\\scratchpad\\oa-before\\evals\\cases.py\", line 555, in send\n    raise RuntimeError(\"service_unavailable 503\")\nRuntimeError: service_unavailable 503\nDuring task with name 'flush' and id '5aa263fc-ac70-b515-5ebc-535a2f57544a'\n"
+          ],
+          "seconds": 0.1,
+          "usd": 0.0,
+          "model_calls": 0
+        }
+      ],
+      "passed_runs": 0,
+      "k": 3,
+      "pass_all_k": false
+    },
+    {
+      "source": "market-week",
+      "case": "X2 delivery service outage: the pilot ordered once, later",
+      "doc": "X2: the delivery service is down when the owner approves a pilot: the order is kept and",
+      "runs": [
+        {
+          "passed": false,
+          "fails": [
+            "crashed: RuntimeError: service_unavailable 503",
+            "delivery.place_pilot(c, ap)}\n                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"C:\\Users\\Eyoab\\AppData\\Local\\Temp\\claude\\s\\465941013180\\scratchpad\\oa-before\\operator_agent\\agents\\delivery.py\", line 56, in place_pilot\n    receipt = channel.submit_order(order)\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"C:\\Users\\Eyoab\\AppData\\Local\\Temp\\claude\\s\\465941013180\\scratchpad\\oa-before\\evals\\cases.py\", line 585, in submit_order\n    raise RuntimeError(\"service_unavailable 503\")\nRuntimeError: service_unavailable 503\nDuring task with name 'owner' and id '8ae9ad1c-5ae6-4ca2-6f09-3b8fe256622f'\n"
+          ],
+          "seconds": 0.2,
+          "usd": 0.0,
+          "model_calls": 0
+        },
+        {
+          "passed": false,
+          "fails": [
+            "crashed: RuntimeError: service_unavailable 503",
+            "delivery.place_pilot(c, ap)}\n                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"C:\\Users\\Eyoab\\AppData\\Local\\Temp\\claude\\s\\465941013180\\scratchpad\\oa-before\\operator_agent\\agents\\delivery.py\", line 56, in place_pilot\n    receipt = channel.submit_order(order)\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"C:\\Users\\Eyoab\\AppData\\Local\\Temp\\claude\\s\\465941013180\\scratchpad\\oa-before\\evals\\cases.py\", line 585, in submit_order\n    raise RuntimeError(\"service_unavailable 503\")\nRuntimeError: service_unavailable 503\nDuring task with name 'owner' and id '57953d65-5b9a-a028-781a-53c4234d5d38'\n"
+          ],
+          "seconds": 0.2,
+          "usd": 0.0,
+          "model_calls": 0
+        },
+        {
+          "passed": false,
+          "fails": [
+            "crashed: RuntimeError: service_unavailable 503",
+            "delivery.place_pilot(c, ap)}\n                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"C:\\Users\\Eyoab\\AppData\\Local\\Temp\\claude\\s\\465941013180\\scratchpad\\oa-before\\operator_agent\\agents\\delivery.py\", line 56, in place_pilot\n    receipt = channel.submit_order(order)\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"C:\\Users\\Eyoab\\AppData\\Local\\Temp\\claude\\s\\465941013180\\scratchpad\\oa-before\\evals\\cases.py\", line 585, in submit_order\n    raise RuntimeError(\"service_unavailable 503\")\nRuntimeError: service_unavailable 503\nDuring task with name 'owner' and id 'd9927ab0-feec-c318-6be2-094a275c5137'\n"
+          ],
+          "seconds": 0.2,
+          "usd": 0.0,
+          "model_calls": 0
+        }
+      ],
+      "passed_runs": 0,
+      "k": 3,
+      "pass_all_k": false
+    }
+  ]
+}

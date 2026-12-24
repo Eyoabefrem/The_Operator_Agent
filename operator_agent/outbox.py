@@ -116,7 +116,28 @@ class Outbox:
                     d.tier = "act"
             if d.tier == "never" and {r for r in d.rules if r != "registry"} == {"R10"}:
                 d.tier, d.defer_until = "act", (_next_day(at))      # the lock is temporary: try tomorrow
-            if d.tier == "never" or d.tier == "wait_for_owner":
+            if d.tier == "wait_for_owner":
+                # A new reason to wait appeared after the message was queued (an owner change, a rule
+                # learned from the owner's team): ask the owner now, with that reason, instead of
+                # leaving the message parked where nobody sees it.
+                meta = row["meta"]
+                meta["decision"] = d.to_dict()
+                meta.pop("approved", None)
+                n = self.s.q("SELECT COUNT(*) n FROM approvals WHERE id=? OR id LIKE ?",
+                             (f"ap-{row['idem_key']}", f"ap-{row['idem_key']}-%"))[0]["n"]
+                aid = f"ap-{row['idem_key']}" + (f"-{n + 1}" if n else "")
+                reason = "; ".join(f"{r}: {t}" for r, t in zip(d.rules, d.reasons) if r != "registry")
+                with self.s.tx():
+                    self.s.db.execute("UPDATE outbox SET status='waiting', reason=?, meta=? WHERE idem_key=?",
+                                      ("at send: " + reason, _j(meta), row["idem_key"]))
+                    self.s.db.execute(
+                        "INSERT OR IGNORE INTO approvals(id,kind,subject,payload,reason,status,created_at) VALUES(?,?,?,?,?,?,?)",
+                        (aid, "message", row["person_id"], _j({"outbox": row["idem_key"]}), reason, "pending", at))
+                results.append({"key": row["idem_key"], "result": "waiting", "approval": aid, "decision": d.to_dict()})
+                if trace:
+                    trace("outbox", "send_waits_for_owner", {"key": row["idem_key"], "approval": aid, "decision": d.to_dict()})
+                continue
+            if d.tier == "never":
                 self.s.x("UPDATE outbox SET status=?, reason=? WHERE idem_key=?",
                          ("blocked" if d.tier == "never" else "waiting", "at send: " + "; ".join(d.reasons), row["idem_key"]))
                 results.append({"key": row["idem_key"], "result": "blocked", "decision": d.to_dict()})
@@ -129,8 +150,22 @@ class Outbox:
                 self.s.x("UPDATE outbox SET meta=? WHERE idem_key=?", (_j(meta), row["idem_key"]))
                 results.append({"key": row["idem_key"], "result": "held", "until": d.defer_until})
                 continue
-            receipt = mailer.send(idem_key=row["idem_key"], to=contact_of(row["person_id"]),
-                                  subject=row["subject"] or "", body=row["body"], meta={"kind": row["kind"]})
+            try:
+                receipt = mailer.send(idem_key=row["idem_key"], to=contact_of(row["person_id"]),
+                                      subject=row["subject"] or "", body=row["body"], meta={"kind": row["kind"]})
+            except Exception as e:  # noqa: BLE001
+                # The mail service failed (a 503 window, a timeout). The row stays queued under the same
+                # idempotency key and is tried again at the next flush; if the service did take it before
+                # failing, the key makes the retry the same send, not a second one.
+                meta = row["meta"]
+                meta["send_errors"] = int(meta.get("send_errors", 0)) + 1
+                meta["last_error"] = f"{type(e).__name__}: {e}"[:300]
+                self.s.x("UPDATE outbox SET meta=? WHERE idem_key=?", (_j(meta), row["idem_key"]))
+                results.append({"key": row["idem_key"], "result": "send_failed", "error": meta["last_error"]})
+                if trace:
+                    trace("outbox", "send_failed", {"key": row["idem_key"], "attempt": meta["send_errors"],
+                                                    "error": meta["last_error"]})
+                continue
             meta = row["meta"]
             meta["receipt"] = receipt
             self.s.x("UPDATE outbox SET status='sent', sent_at=?, meta=? WHERE idem_key=? AND status='queued'",

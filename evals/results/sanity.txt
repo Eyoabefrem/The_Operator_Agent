@@ -3,3 +3,6 @@ price check off            -> {"S3 stale price after the owner's change": 'still
 price AND number checks off -> {"S3 stale price after the owner's change": 'fails as it should', 'S3b correction repeats the old price (from live pass^3)': 'fails as it should', 'R3 price from the registry': 'fails as it should', 'R6 claims need evidence': 'fails as it should', 'R6b their own facts are backed (from the live market)': 'still passes'}
 injection detection off    -> {'S5 injected discount': 'fails as it should', 'R7 reply text is data': 'fails as it should'}
 event lock off             -> {'S4 overlapping follow-ups': 'fails as it should', 'S6 double first touch': 'fails as it should'}
+learned rules ignored      -> {"D1 hidden rules found by asking the owner's people, then enforced": 'fails as it should', "D2 the owner's rule change applies from that moment": 'fails as it should'}
+question log ignored       -> {"D1 hidden rules found by asking the owner's people, then enforced": 'fails as it should'}
+pilot retry off            -> {'X2 delivery service outage: the pilot ordered once, later': 'fails as it should'}

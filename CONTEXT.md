@@ -15,8 +15,9 @@ trace (`step: context`). The sizes below come from those trace lines
 | lead | none in practice | the entry allows a model, but routing, the daily plan and the forecast are rules today; its recipe below is **not yet built by any code path** |
 | outreach | yes, one sentence | writes only the `fit_line` slot of an approved template; everything else is filled from the registry (`compose.py`) |
 | conversation | yes | classifies a reply and drafts an answer; the draft then goes through the policy gate |
+| discovery | yes, to read answers | the questions come from a fixed bank of topics, written by code; the model only reads rules out of an answer, and a rule it returns is kept only if most of its words are in the answer (`agents/discovery.py`, `_in_answer`) |
 
-## Outreach (first messages): cap 4,500 characters
+## Outreach (first messages): cap 5,700 characters (4,500 in v1)
 
 | Source | Form | Max | Mean seen |
 |---|---|---|---|
@@ -24,12 +25,14 @@ trace (`step: context`). The sizes below come from those trace lines
 | `product.offer` | current price and approved discounts of one product | 500 | 258 |
 | `product.evidence` | evidence ids, claims and limits of one product | 1,500 | 1,175 |
 | `template` | the one approved template, and which slot the model writes | 800 | 460 |
+| `business.learned_rules` | rules learned during the run, one line each (v2) | 1,200 | 943 |
 
-Measured: 17 prompts, mean 2,138, max 2,355 of the 4,500 cap (market-live-s1).
+Measured: 17 prompts, mean 2,138, max 2,355 of the 4,500 cap (market-live-s1, v1); in v2, mean 3,109,
+max 3,326 of 5,700 (v2-market-scripted-s1). The "mean seen" column is v1's, except the new row.
 **Kept out:** other prospects, pipeline totals, older product versions. The model never sees an old
 price, so it cannot repeat one in a first message.
 
-## Conversation (replies): cap 6,500 characters
+## Conversation (replies): cap 7,700 characters (6,500 in v1)
 
 | Source | Form | Max | Mean seen |
 |---|---|---|---|
@@ -38,11 +41,24 @@ price, so it cannot repeat one in a first message.
 | `product.offer` | current price and approved discounts | 500 | 254 |
 | `product.evidence` | evidence ids, claims and limits | 2,000 | 1,154 |
 | `calendar.free_slots` | the owner's next 5 free slots | 300 | 140 |
+| `business.learned_rules` | rules learned during the run, one line each (v2) | 1,200 | 943 |
 
-Measured: 21 prompts, mean 2,259, max 2,667 of the 6,500 cap (market-live-s1).
+Measured: 21 prompts, mean 2,259, max 2,667 of the 6,500 cap (market-live-s1, v1); in v2, mean 3,229,
+max 3,691 of 7,700 (v2-market-scripted-s1).
 **Kept out:** other prospects, pipeline totals, other agents' drafts. Open commitments are kept
 verbatim ("call with the owner at 2027-01-06 14:00 UTC") because a summary can lose the promise; past
 messages are summarised to one line each because the full text is not needed to answer the next one.
+
+## Discovery (reading the team's answers): cap 4,200 characters
+
+| Source | Form | Max | Mean seen |
+|---|---|---|---|
+| `discovery.answer` | the question asked and the answer, quoted as data, with who answered | 2,500 | 342 |
+| `business.learned_rules` | rules already learned, one line each, so none is recorded twice | 1,500 | 569 |
+
+Measured: 16 prompts, mean 959, max 1,265 of the 4,200 cap (v2-market-scripted-s1).
+**Kept out:** prospects, prices, message history, other answers. The learned rules are shown to the
+prospect-facing agents so their drafts start out right, but the gate enforces them either way.
 
 ## What never reaches a model
 

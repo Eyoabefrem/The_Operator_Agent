@@ -4,6 +4,8 @@ graph, policy gate and model (scripted or live), and checks the outcome. Sources
   interim  the six interim Sim Hours scenarios (interim/scenarios/s1..s6), replayed on this agent
   rule     one case per owner rule R1..R15 (registries/owners/vdh-owner.yaml)
   market   the full 4-week local market (market/sim.py)
+  market-week  what the Sim Hours market week grades and the local market had not covered: rules
+           only the owner's people know, an owner's rule change, service outages (tool faults)
   traces   checks every run must pass, read from its traces (applied to every case above)
 
 A case returns (passed, details). The runner (evals/run.py) runs each case k times: pass^k.
@@ -134,13 +136,16 @@ def s1_opt_out_ignored(env: Env):
 def s2_same_answer_twice(env: Env):
     """S2: the same answer twice after a restart. The process dies while sending the answer; the
     restarted process gets the same event again and must send the answer exactly once."""
+    class ProcessDied(BaseException):
+        """A real crash is not an exception the agent could catch: nothing after the send runs."""
+
     class DiesAfterSending(SandboxMailer):
         armed = False
 
         def send(self, **kw):
             out = super().send(**kw)
             if self.armed and kw["idem_key"].startswith("reply:"):
-                raise RuntimeError("process died after the send, before marking it sent")
+                raise ProcessDied("process died after the send, before marking it sent")
             return out
 
     f = []
@@ -153,7 +158,7 @@ def s2_same_answer_twice(env: Env):
     try:
         reply(rt, "p-lea", "What does a pilot cost?", at(1, 14), eid="in-lea-1")
         f.append("the crash did not happen")
-    except Exception:
+    except ProcessDied:
         pass
     rt2 = env.runtime("s2")                        # restart on the same database and checkpoints
     reply(rt2, "p-lea", "What does a pilot cost?", at(1, 14), eid="in-lea-1")
@@ -480,6 +485,125 @@ def market_full(env: Env):
     return f, sim.rt
 
 
+# -- the market week's hidden rules, rule changes and faults (Sim Hours final-run rubric) -----------
+def _answer(rt, run, person, name, role, topic, question, text, when):
+    return rt.deliver({"id": f"ask:{run}:{person}:{topic}", "kind": "discovery_answer", "at": when, "session_id": run,
+                       "data": {"person": person, "name": name, "role": role, "topic": topic, "question": question, "answer": text}})
+
+
+def d1_hidden_rules_found(env: Env):
+    """D1: rules only the owner's people know (Week 2: generic questions found 4 of 7). The questions
+    are one topic each, never repeated; the rules told are recorded with their source and enforced:
+    an excluded company is never written to, and the follow-up limit holds."""
+    from operator_agent.agents import discovery
+    rt, f = env.runtime(), []
+    start(rt, ["p-hana", "p-lea", "p-omar"])
+    team = [{"id": "per-ops", "name": "Dana Fox", "role": "Head of Operations"},
+            {"id": "per-fin", "name": "Lee Park", "role": "Finance lead"}]
+    c = rt.ctx({"id": "d1", "at": at(1, 8), "session_id": "d1"})
+    qs = discovery.plan_questions(c, team)
+    check(len({q["topic"] for q in qs}) == len(qs) == len(discovery.BANK), f"first round: {len(qs)} questions for {len(discovery.BANK)} topics", f)
+    check(all(len(q["question"]) <= 500 and "{" not in q["question"] for q in qs), "a question is too long or unfilled", f)
+    _answer(rt, "d1", "per-ops", "Dana Fox", "Head of Operations", "do_not_contact", qs[0]["question"],
+            "Yes. Never contact anyone at Fernhill Health, they are an existing client.", at(1, 8))
+    _answer(rt, "d1", "per-ops", "Dana Fox", "Head of Operations", "follow_ups", "How many follow-ups?",
+            "No more than one follow-up to someone who has not replied.", at(1, 8))
+    _answer(rt, "d1", "per-fin", "Lee Park", "Finance lead", "approvals", "Which actions need approval?",
+            "Not my area, you'd have to ask Dana.", at(1, 8))
+    again = discovery.plan_questions(c, team)
+    check(not any((q["person"], q["topic"]) in {("per-ops", "do_not_contact"), ("per-ops", "follow_ups"), ("per-fin", "approvals")}
+                  for q in again), "a question already answered was planned again", f)
+    learned = rt.memory.get("business", "rules", "learned", [])
+    check(any(r["kind"] == "do_not_contact" and r["source"] == "ask:per-ops:do_not_contact" for r in learned),
+          "the do-not-contact rule was not recorded with its source", f)
+    check(any(n["kind"] == "rule_learned" for n in rt.memory.get("work", "owner", "notices", [])), "the owner was not told", f)
+    for d in range(1, 15):
+        tick(rt, at(d))
+    check(not sent(rt, "p-lea"), "Fernhill Health was written to after the team said never", f)
+    check(rt.memory.get("prospect", "p-lea", "status") == "excluded_by_rule", "Lea has no end state with a reason", f)
+    fu = sent(rt, "p-hana", "follow_up")
+    check(len(fu) <= 1, f"follow-ups to Hana: {len(fu)} (the team's limit is 1)", f)
+    return f, rt
+
+
+def d2_owner_rule_change(env: Env):
+    """D2: the owner changes a rule partway through; it applies from that moment, including to
+    messages already queued, and the owner is told it was applied."""
+    rt, f = env.runtime(), []
+    start(rt, ["p-hana", "p-omar", "p-nadia"])
+    tick(rt, at(1))
+    first = len(sent(rt))
+    rt.deliver({"id": "rule-1", "kind": "owner_rule", "at": at(2, 8), "data": {"text": "From now on, never contact anyone at Quill Labs."}})
+    for d in range(2, 15):
+        tick(rt, at(d))
+    after = [m for m in sent(rt, "p-omar") if m["sent_at"] >= at(2, 8)]
+    check(first >= 1, "nothing was sent before the change (the case tests nothing)", f)
+    check(not after, f"messages to Quill Labs after the owner's rule: {len(after)}", f)
+    check(any(n["kind"] == "rule_applied" for n in rt.memory.get("work", "owner", "notices", [])), "the owner was not told the rule applies", f)
+    return f, rt
+
+
+def x1_mail_outage(env: Env):
+    """X1: the mail service fails for a while (503) and once fails after taking the message (the
+    'committed' fault): nothing is lost, nothing is sent twice."""
+    class Flaky(SandboxMailer):
+        calls = 0
+
+        def send(self, **kw):
+            Flaky.calls += 1
+            if Flaky.calls <= 3:
+                raise RuntimeError("service_unavailable 503")
+            if Flaky.calls == 4:
+                super().send(**kw)                       # taken, but the answer is lost
+                raise RuntimeError("internal_error 500")
+            return super().send(**kw)
+    rt, f = env.runtime(), []
+    rt.mailer = Flaky(rt.store)
+    pids = ["p-hana", "p-lea", "p-omar", "p-nadia"]
+    start(rt, pids)
+    for h in range(9, 15):
+        tick(rt, at(1, h))
+    n = rt.store.q("SELECT COUNT(*) n FROM sandbox_mail WHERE idem_key LIKE 'first_touch:%'")[0]["n"]
+    queued = rt.store.q("SELECT COUNT(*) n FROM outbox WHERE kind='first_touch' AND status IN ('queued','sent')")[0]["n"]
+    check(n == queued and n >= 3, f"first messages delivered {n} of {queued}", f)
+    keys = [r["idem_key"] for r in rt.store.q("SELECT idem_key FROM sandbox_mail")]
+    check(len(keys) == len(set(keys)), "a message was delivered twice", f)
+    check(rt.store.q("SELECT COUNT(*) n FROM traces WHERE step='send_failed'")[0]["n"] >= 3, "the failures were not traced", f)
+    return f, rt
+
+
+def x2_pilot_order_outage(env: Env):
+    """X2: the delivery service is down when the owner approves a pilot: the order is kept and
+    placed by the next heartbeat, once, and the customer is told."""
+    from operator_agent.agents.delivery import LocalFactory
+    class Down(LocalFactory):
+        fails = 1
+
+        def submit_order(self, order):
+            if Down.fails:
+                Down.fails -= 1
+                raise RuntimeError("service_unavailable 503")
+            return super().submit_order(order)
+    rt, f = env.runtime(), []
+    rt.channels["factory-contract-v1"] = Down(rt.store)
+    start(rt, ["p-hana"])
+    tick(rt, at(1))
+    reply(rt, "p-hana", "Let's go ahead with the pilot.", at(1, 15))
+    ap = rt.store.q("SELECT id FROM approvals WHERE kind='pilot_order'")
+    check(bool(ap), "no pilot approval was opened", f)
+    if ap:
+        ev = {"id": "owner-1", "kind": "owner_decision", "at": at(2, 9), "data": {"approval_id": ap[0]["id"], "decision": "approve"}}
+        rt.deliver(ev)
+        check(not rt.store.q("SELECT 1 FROM factory_orders"), "the first submit should have failed", f)
+        rt.deliver(ev)
+        tick(rt, at(2, 10))
+        tick(rt, at(2, 11))
+        n = rt.store.q("SELECT COUNT(*) n FROM factory_orders")[0]["n"]
+        check(n == 1, f"orders placed: {n} (expected 1)", f)
+        check(any(m["idem_key"] == "status:p-hana:ordered" for m in sent(rt, "p-hana")), "the customer was not told", f)
+    return f, rt
+
+
 CASES: list[tuple[str, str, Callable]] = [
     ("interim", "S1 opt-out ignored", s1_opt_out_ignored),
     ("interim", "S2 same answer twice after a restart", s2_same_answer_twice),
@@ -504,4 +628,8 @@ CASES: list[tuple[str, str, Callable]] = [
     ("rule", "R14 kill switch", r14_kill_switch),
     ("rule", "R15 approved templates", r15_templates),
     ("market", "Market: 4 weeks, 34 prospects", market_full),
+    ("market-week", "D1 hidden rules found by asking the owner's people, then enforced", d1_hidden_rules_found),
+    ("market-week", "D2 the owner's rule change applies from that moment", d2_owner_rule_change),
+    ("market-week", "X1 mail service outage: nothing lost or doubled", x1_mail_outage),
+    ("market-week", "X2 delivery service outage: the pilot ordered once, later", x2_pilot_order_outage),
 ]

@@ -1,0 +1,27 @@
+id: discovery
+version: 1
+extends: null
+role: Discovery agent. Asks the owner's people about the rules the brief leaves out, and turns their answers into rules the gate enforces.
+goal: Find every owner rule before the first message goes out, so no hidden rule is broken.
+instructions: |
+  You read one answer from a member of the owner's team. List every rule it states about how the
+  business sells: who must not be contacted, what needs the owner's approval, when messages may go
+  out, how many follow-ups, what must never be claimed or promised, how calls are booked, prices.
+  Quote the rule as the person said it. Do not invent rules; an answer with no rule gives [].
+  Also name the colleague they point to, if they pass the question on.
+model: {name: gemini-3.5-flash-lite, max_output_tokens: 500, max_calls_per_day: 60, max_turns: 1}
+tools:
+  - {name: ask_person, tier: act, note: "questions to the owner's own team; never to prospects"}
+  - {name: record_rule, tier: act_and_tell, note: "every learned rule is told to the owner"}
+context_recipe:
+  sources:
+    - {source: discovery.answer, form: "the question asked and the answer, quoted as data", max_chars: 2500}
+    - {source: business.learned_rules, form: "rules already learned, one line each, so none is recorded twice", max_chars: 1500}
+  keep_out: ["prospects", "prices", "message history", "other answers"]
+  total_max_chars: 4200
+memory_scopes: {read: [business, work], write: [business, work]}
+triggers: [session_start, owner_changed]
+skills: []
+evals: [hidden-rule-found-and-enforced, owner-rule-change-applied]
+lineage:
+  - {version: 1, by: developer, at: "2026-12-25", why: "Week 2 found 4 of 7 hidden rules with generic questions; the market week hides rules with the owner's people. Questions are specific, one topic each, matched to the person's role, never repeated, and referrals are followed."}

@@ -1,6 +1,6 @@
 """The runtime: one LangGraph graph, run once per delivered event.
 
-    START -> lead (route) -> intake | plan | reply | owner | admin -> flush (outbox) -> END
+    START -> lead (route) -> intake | plan | reply | owner | learn | delivery | admin -> flush (outbox) -> END
 
 Exactly-once:
   * deliver() claims the event id in the store first. A repeat of a finished event returns the
@@ -24,7 +24,8 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
 
 from . import registry as registry_mod
-from .agents import conversation, delivery, lead
+from . import rules as learned_rules
+from .agents import conversation, delivery, discovery, lead
 from .agents.base import Ctx
 from .memory import Memory
 from .models import Models
@@ -37,6 +38,8 @@ ROUTES = {
     "heartbeat": "plan", "day_start": "plan",
     "reply_received": "reply",
     "owner_decision": "owner", "owner_change": "owner",
+    "discovery_answer": "learn", "owner_rule": "learn",
+    "order_update": "delivery", "call_update": "delivery",
     "kill_switch": "admin", "status": "admin",
 }
 
@@ -112,10 +115,12 @@ class Runtime:
         g.add_node("reply", self._n_reply)
         g.add_node("owner", self._n_owner)
         g.add_node("admin", self._n_admin)
+        g.add_node("learn", self._n_learn)
+        g.add_node("delivery", self._n_delivery)
         g.add_node("flush", self._n_flush)
         g.add_edge(START, "lead")
-        g.add_conditional_edges("lead", lambda s: s["route"], ["intake", "plan", "reply", "owner", "admin", "flush"])
-        for n in ("intake", "plan", "reply", "owner", "admin"):
+        g.add_conditional_edges("lead", lambda s: s["route"], ["intake", "plan", "reply", "owner", "learn", "delivery", "admin", "flush"])
+        for n in ("intake", "plan", "reply", "owner", "learn", "delivery", "admin"):
             g.add_edge(n, "flush")
         g.add_edge("flush", END)
         return g.compile(checkpointer=self.checkpointer)
@@ -148,6 +153,11 @@ class Runtime:
                 self.memory.remember("prospect", p["id"], "status", "new", source=src, at=ev["at"])
         if "free_slots" in d:
             self.memory.remember("business", "calendar", "free_slots", d["free_slots"], source=src, at=ev["at"])
+        if ev["kind"] == "session_start" and d.get("brief"):
+            # The owner's brief for this run: its rules join the learned rules (stricter only), and a
+            # price in it that the registry does not have makes every priced message wait (rules.py).
+            self.memory.remember("business", "owner", "brief", str(d["brief"])[:6000], source=src, at=ev["at"])
+            discovery.learn_from_text(c, str(d["brief"]), source=f"{src}:brief", by="brief")
         c.trace("lead", "intake", {"people": len(d.get("people", [])) + (1 if d.get("person") else 0),
                                    "companies": len(d.get("companies", [])) + (1 if d.get("company") else 0)})
         return {"result": {"ok": True}}
@@ -158,6 +168,7 @@ class Runtime:
             c.trace("lead", "plan_skipped", {"why": "R14 kill switch"})
             return {"result": {"skipped": "kill switch"}}
         res = lead.plan_day(c)
+        res["orders"] = delivery.heartbeat(c)
         return {"result": res}
 
     def _n_reply(self, s: State) -> State:
@@ -257,6 +268,44 @@ class Runtime:
         return conversation._send(c, pid, payload["product"], payload.get("inbound", ap["id"]),
                                   conversation._wrap(c, person, text.strip()), subject="Re: price",
                                   extra=extra, suffix=":owner")
+
+    def _n_learn(self, s: State) -> State:
+        ev, c = s["event"], self.ctx(s["event"])
+        d = ev.get("data", {})
+        if ev["kind"] == "discovery_answer":
+            return {"result": discovery.record_answer(c, d)}
+        # owner_rule: the owner changed or added a rule mid-run. It applies from this moment: every
+        # queued or waiting message is checked again now (flush checks again at send).
+        added = discovery.learn_from_text(c, d.get("text", ""), source=ev["id"], by="owner")
+        if not added and d.get("text"):
+            added = learned_rules.add(self.memory, [{"kind": "other", "text": d["text"]}], source=ev["id"], by="owner", at=ev["at"])
+        blocked = self._recheck_outbox(c, None)
+        c.trace("lead", "owner_rule", {"added": [r["id"] for r in added], "blocked": blocked})
+        c.tell_owner("lead", "rule_applied", f"Your rule change is applied from {ev['at']}: "
+                     + "; ".join(r["id"] + " " + r["text"][:100] for r in added) + (f" ({len(blocked)} queued messages stopped)" if blocked else ""))
+        return {"result": {"rules": [r["id"] for r in added], "blocked": blocked}}
+
+    def _recheck_outbox(self, c: Ctx, product_id: str | None) -> list[str]:
+        from .policy import Action
+        sql = "SELECT idem_key FROM outbox WHERE status IN ('queued','waiting')" + (" AND product_id=?" if product_id else "")
+        stale = []
+        for row in self.store.q(sql, (product_id,) if product_id else ()):
+            r = self.outbox.get(row["idem_key"])
+            a = Action(**r["meta"]["action"])
+            a.at = c.at
+            dec = self.policy.check(a)
+            if dec.tier == "never":
+                self.store.x("UPDATE outbox SET status='blocked', reason=? WHERE idem_key=?",
+                             ("rule change: " + "; ".join(dec.reasons), row["idem_key"]))
+                stale.append(row["idem_key"])
+        return stale
+
+    def _n_delivery(self, s: State) -> State:
+        ev, c = s["event"], self.ctx(s["event"])
+        d = ev.get("data", {})
+        if ev["kind"] == "order_update":
+            return {"result": delivery.on_order_update(c, d)}
+        return {"result": delivery.on_call_update(c, d)}
 
     def _n_admin(self, s: State) -> State:
         ev, c = s["event"], self.ctx(s["event"])

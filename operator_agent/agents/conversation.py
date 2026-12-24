@@ -48,12 +48,43 @@ DRAFT_PROMPT = """Reply as JSON only:
 {"intent": one of %s,
  "answer": "the answer body, 1-4 short sentences, plain text, no greeting, no sign-off",
  "evidence_ids": ["ids of the evidence entries your answer relies on"],
- "question": "one good discovery question (need, budget, who decides), or empty",
+ "question": "__QUESTION__",
  "facts": {"need": "...", "budget": "...", "decider": "...", "timing": "..."} (only what the reply says; omit unknowns),
  "discount_percent": number or null}
 Rules: do not write evidence ids in the answer text (list them in evidence_ids); quote prices only exactly as in product.offer; every claim must come from an evidence id you list;
 say limits honestly; never promise a discount, a date or anything the offer does not say; if they ask for a
 call, say you will propose a time (the system adds it).""" % (list(INTENTS),)
+
+
+# What we still need to learn from a prospect, one topic per reply, never asked twice (Week 2: generic
+# and near-repeat questions were deflected). The model words the question with a detail from their
+# own reply or file; without a model the plain wording below is used.
+PROSPECT_TOPICS = [
+    ("backlog", "how many small changes are waiting in their backlog and what kind they are", "How many small changes are waiting in your backlog right now, and are they mostly bug fixes or small features?"),
+    ("decider", "who on their side would sign off a paid pilot", "Who on your side would sign off a small paid pilot, if it came to that?"),
+    ("timing", "when they would want the first change shipped", "When would you want the first change shipped, if we went ahead?"),
+    ("review", "how changes are reviewed and released at their company today", "How are changes reviewed and released on your team today?"),
+    ("budget", "what they can spend on outside delivery this quarter", "Is there budget set aside for outside help with the backlog this quarter?"),
+]
+FACT_FOR = {"backlog": "need", "decider": "decider", "timing": "timing", "budget": "budget"}
+
+
+def next_topic(c: Ctx, pid: str) -> tuple | None:
+    person = c.person(pid)
+    asked = set(person.get("asked_topics") or [])
+    facts = person.get("facts") if isinstance(person.get("facts"), dict) else {}
+    for t in PROSPECT_TOPICS:
+        if t[0] in asked or (FACT_FOR.get(t[0]) and facts.get(FACT_FOR[t[0]])):
+            continue
+        return t
+    return None
+
+
+def _question_spec(topic: tuple | None) -> str:
+    if not topic:
+        return "empty string (we already know what we need)"
+    return (f"one short question about {topic[1]}, naming a detail from their reply or their file so it is clearly "
+            f"for them (never a generic question), or empty if their reply already answers it")
 
 
 def _dt(s: str) -> datetime:
@@ -175,11 +206,13 @@ def handle_reply(c: Ctx, pid: str, inbound_id: str, text: str, subject: str = ""
     # 2. Model classification and draft (or keyword stand-in).
     agent = c.registry.agents[AGENT]
     draft = None
+    topic = next_topic(c, pid)
     try:
         ctx = build_context(c, agent, person_id=pid, product_id=product_id, reply=text)
         sp = system_prompt(c, agent, person_name=person.get("name"), person_role=person.get("role"),
                            company=c.company(person.get("company_id", "")).get("name"))
-        res = c.models.complete(agent, sp, ctx + "\n\n" + DRAFT_PROMPT, at=c.at, trace=c.trace)
+        res = c.models.complete(agent, sp, ctx + "\n\n" + DRAFT_PROMPT.replace("__QUESTION__", _question_spec(topic)),
+                                at=c.at, trace=c.trace)
         draft = res.data if isinstance(res.data, dict) else None
     except ModelUnavailable as e:
         c.trace(AGENT, "model_skipped", {"person": pid, "why": str(e)})
@@ -255,8 +288,13 @@ def handle_reply(c: Ctx, pid: str, inbound_id: str, text: str, subject: str = ""
     c.set_status(pid, "in_conversation", inbound_id)
     # Evidence ids go in the message's metadata (checked by the policy), not in the text they read.
     answer = re.sub(r"\s*\((?:evidence\s+)?E\d+(?:\s*(?:,|and)\s*E\d+)*\)", "", draft["answer"]).strip()
-    if draft.get("question"):
-        answer += "\n\n" + draft["question"].strip()
+    question = (draft.get("question") or "").strip()
+    if topic and not question and intent in ("question", "interested", "objection"):
+        question = topic[2]
+    if question and topic:
+        answer += "\n\n" + question
+        c.memory.append("prospect", pid, "asked_topics", topic[0], source=inbound_id, at=c.at)
+        c.trace(AGENT, "discovery_question", {"person": pid, "topic": topic[0], "question": question[:200]})
     out = _send(c, pid, product_id, inbound_id, _wrap(c, person, answer), subject=subj,
                 evidence_ids=draft.get("evidence_ids") or [], extra=common)
     if out["status"] == "blocked":
@@ -277,10 +315,20 @@ def book_call(c: Ctx, pid: str, product_id: str, inbound_id: str, subj: str, ans
         c.set_status(pid, "handed_off", inbound_id)
         body = _wrap(c, person, "Thank you, a call would be good. The owner will send you a time directly.")
         return {"result": "no_slot", **_send(c, pid, product_id, inbound_id, body, subject=subj, extra=common)}
-    slot = future[0]
-    d = c.decide(Action("book_call", AGENT, c.at, pid, person.get("company_id"), product_id, data={"slot": slot}))
-    if not d.allowed:
-        return {"result": "call_refused", "rules": d.rules}
+    slot, refused = None, []
+    for cand in future:
+        d = c.decide(Action("book_call", AGENT, c.at, pid, person.get("company_id"), product_id, data={"slot": cand}))
+        if d.allowed:
+            slot = cand
+            break
+        refused.append({"slot": cand, "rules": d.rules})
+        if d.tier == "never" and not any(str(r).startswith("L") or r == "R12" for r in d.rules):
+            return {"result": "call_refused", "rules": d.rules}         # not about the slot: do not try others
+    if slot is None:
+        c.tell_owner(AGENT, "handoff", f"{pid} wants a call but no free slot passes the owner's rules: {refused[:3]}")
+        c.set_status(pid, "handed_off", inbound_id)
+        body = _wrap(c, person, "Thank you, a call would be good. The owner will send you a time directly.")
+        return {"result": "no_allowed_slot", **_send(c, pid, product_id, inbound_id, body, subject=subj, extra=common)}
     calls = c.memory.get("work", "owner", "calls", [])
     if any(x["person"] == pid for x in calls):
         return {"result": "call_already_booked"}

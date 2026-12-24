@@ -11,6 +11,7 @@ import re
 from datetime import datetime, timedelta
 
 from . import outreach, research
+from .. import rules
 from .base import Ctx
 
 AGENT = "lead"
@@ -48,8 +49,15 @@ def plan_day(c: Ctx) -> dict:
         queued = st == "new" and c.outbox.get(f"first_touch:{pid}") is not None     # drafted, not yet sent
         if c.memory.is_dnc(pid) or queued or st not in ("new", "not_fit", "no_reply"):
             busy.add(c.memory.get("prospect", pid, "company_id"))
+    if c.store.flag("discovery_running"):
+        # The owner's people are still being asked about rules the brief leaves out: nobody new is
+        # written to until their answers are in (a rule found later could not undo a sent message).
+        c.trace(AGENT, "first_touch_waits", {"why": "discovery of the owner's rules is still running"})
+        people_new = []
+    else:
+        people_new = people
     candidates = []
-    for pid in people:
+    for pid in people_new:
         if c.memory.is_dnc(pid) or c.memory.get("prospect", pid, "status", "new") != "new":
             continue
         fit = c.memory.get("prospect", pid, "fit") or {}
@@ -59,6 +67,15 @@ def plan_day(c: Ctx) -> dict:
     for _, _, pid, prod in sorted(candidates):
         co = c.memory.get("prospect", pid, "company_id")
         if co in busy:
+            continue
+        forbidden = c.policy.contact_forbidden(pid, co)
+        if forbidden:
+            # A rule learned from the owner's people (or the brief) forbids this contact: a final state
+            # with its reason; the company stays free for a colleague the rule does not cover.
+            c.set_status(pid, "excluded_by_rule")
+            c.memory.remember("prospect", pid, "end_reason", "; ".join(forbidden.reasons)[:300], source=c.event_id or "plan", at=c.at)
+            c.trace(AGENT, "excluded_by_rule", {"person": pid, **forbidden.to_dict()})
+            out["closed"].append(pid)
             continue
         busy.add(co)
         res = outreach.first_touch(c, pid, prod)
@@ -72,7 +89,7 @@ def plan_day(c: Ctx) -> dict:
         if not sent or now - _dt(sent[-1]["sent_at"]) < FOLLOW_UP_AFTER:
             continue
         n = sum(1 for r in sent if r["kind"] == "follow_up")
-        if n >= 2:
+        if n >= rules.max_follow_ups(c.memory, 2):
             c.set_status(pid, "no_reply")
             out["closed"].append(pid)
             continue

@@ -1,0 +1,9 @@
+# Before: tests/test_owner_change_read.py on commit 13edf0f (worktree, OA_NO_MODEL=1)
+FAILED tests/test_owner_change_read.py::test_owner_change_read[payload1-want1]
+FAILED tests/test_owner_change_read.py::test_owner_change_read[payload2-want2]
+FAILED tests/test_owner_change_read.py::test_owner_change_read[payload3-want3]
+FAILED tests/test_owner_change_read.py::test_owner_change_read[payload4-want4]
+4 failed, 3 passed in 1.24s
+
+# After: same test on the current code
+7 passed in 0.91s

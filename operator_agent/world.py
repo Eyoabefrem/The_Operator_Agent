@@ -35,8 +35,13 @@ ROLES: dict[str, list[str]] = {
     "approval": [r"approval.*(request|create|ask)", r"(request|ask).*approv"],
     "notify": [r"(owner|notify|notice|report).*(send|post|tell|notify|message)", r"notify"],
     "delivery": [r"submit_order", r"(order|pilot|delivery).*(submit|create|place)"],
+    "order_status": [r"order_status", r"(order|pilot|delivery).*(status|track)"],
+    # Who the agent may ask (the owner's people) and the brief: in Sim Hours worlds, `view` and
+    # `ask_person` (Factory contract v1 section 4); people answer what the question names.
+    "view": [r"^view$", r"^(brief|run)_?view$", r"view_(brief|run|world)"],
+    "ask_person": [r"^ask_person$", r"ask.*(person|persona|people|colleague|team|staff)"],
 }
-WRITE_ROLES = {"mail_send", "calendar_book", "approval", "notify", "delivery"}
+WRITE_ROLES = {"mail_send", "calendar_book", "approval", "notify", "delivery", "ask_person"}   # none after a stop
 
 
 class WorldToolError(RuntimeError):
@@ -133,6 +138,11 @@ ALIASES = {
     "kind": ["kind", "type", "category"],
     "summary": ["summary", "reason", "text", "description", "message"],
     "payload": ["payload", "details", "data"],
+    "persona_id": ["persona_id", "person_id", "person", "persona", "id", "to"],
+    "question": ["question", "text", "message", "q", "prompt"],
+    "order_id": ["order_id", "id", "reference"],
+    "client_name": ["client_name", "client", "customer", "company"],
+    "request_text": ["request_text", "request", "spec", "description", "text"],
 }
 
 

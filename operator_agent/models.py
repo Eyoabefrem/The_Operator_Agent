@@ -56,6 +56,8 @@ class Models:
         self._clients: dict[tuple, Any] = {}
 
     def _gemini(self, name: str, max_tokens: int):
+        if os.environ.get("OA_NO_MODEL"):
+            raise ModelUnavailable("models switched off (OA_NO_MODEL)")
         key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
         if not key:
             raise ModelUnavailable("no GEMINI_API_KEY set")

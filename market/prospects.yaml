@@ -37,6 +37,7 @@ companies:
   - {id: c-juniper, name: Juniper Ledger, stack: Python/Django, size: 13, facts: ["accounting app; backlog of small changes", "uses contractors"]}
   - {id: c-cobalt, name: Cobalt HR, stack: Python/Django, size: 16, facts: ["HR app; feature requests backlog"]}
   - {id: c-birch, name: Birch Ledger, stack: Python/Django, size: 10, facts: ["bookkeeping app; backlog of small changes", "uses contractors for small features"]}
+  - {id: c-heron, name: Heron Books, stack: Python/Django, size: 11, facts: ["publishing platform; backlog of small changes", "uses contractors"]}
   - {id: c-atlas, name: Atlas Grants, stack: Python, size: 12, facts: ["grant management; small changes backlog", "some services in Java"]}
 
 people:
@@ -181,3 +182,6 @@ people:
   - {id: p-owen, name: Owen Clarke, role: Developer, company_id: c-oakridge, type: colleague, steps: [], expect: [new, contacted, no_reply]}
   - {id: p-dana, name: Dana Cohen, role: Engineering manager, company_id: c-lumen, type: colleague, steps: [], expect: [new, contacted, no_reply]}
   - {id: p-vik, name: Vik Rao, role: Developer, company_id: c-atlas, type: colleague, steps: [], expect: [new, contacted, no_reply]}
+  # -- a rule only the owner's people know (market/owner.yaml, H1): Heron Books is already a client --
+  - {id: p-ivy, name: Ivy Moreau, role: CTO, company_id: c-heron, type: excluded by a rule the owner's people know (existing client),
+     steps: [], expect: [excluded_by_rule]}

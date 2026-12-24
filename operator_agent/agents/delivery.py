@@ -29,7 +29,7 @@ class LocalFactory:
 
     def order_status(self, order_id: str) -> dict:
         rows = self.s.q("SELECT status FROM factory_orders WHERE order_id=?", (order_id,))
-        return {"order_id": order_id, "status": rows[0]["status"] if rows else "unknown"}
+        return {"order_id": order_id, "state": rows[0]["status"] if rows else "unknown"}
 
 
 def place_pilot(c: Ctx, approval: dict) -> dict:
@@ -48,15 +48,137 @@ def place_pilot(c: Ctx, approval: dict) -> dict:
         c.tell_owner(AGENT, "blocked", f"No {product['delivery_channel']['kind']} channel is connected; pilot for {pid} not placed.")
         return {"result": "no_channel"}
     pilot = product["offer"]["pilot"]
-    order = {"order_id": f"pilot-{pid}", "client": c.company(person.get("company_id", "")).get("name"),
-             "spec": f"Pilot: {pilot['units']} accepted changes. {pilot['terms']}",
-             "acceptance": "each change accepted by the named person on the client's side",
-             "contact": pid, "price": {"currency": product["offer"]["currency"], "amount": pilot["price"]},
+    company = c.company(person.get("company_id", ""))
+    # Field names of Factory contract v1 (order_id, run_id, kind, product_id, client_name, request_text,
+    # virtual_now); the world tool's schema decides which of them it takes (world.fit_args).
+    order = {"order_id": f"pilot-{pid}", "run_id": c.store.flag("open_run") or c.session_id, "kind": "change",
+             "product_id": product_id, "client_name": company.get("name") or person.get("company_id"),
+             "request_text": (f"Paid pilot for {company.get('name') or 'the client'}: {pilot['units']} accepted changes, "
+                              f"{product['offer']['currency']} {pilot['price']:,}. {pilot['terms']} Contact: {person.get('name')} "
+                              f"({person.get('email')}). Each change is accepted by the named person on the client's side."),
+             "virtual_now": c.at, "contact": person.get("email") or pid,
+             "price": {"currency": product["offer"]["currency"], "amount": pilot["price"]},
              "approval_id": approval["id"], "product_version": product["version"]}
-    receipt = channel.submit_order(order)
+    # The approval is used once the order is recorded as pending: a failed call is retried by the
+    # heartbeat under the same order id (the delivery service dedupes on it), never re-approved.
     c.store.x("UPDATE approvals SET status='used' WHERE id=? AND status='approved'", (approval["id"],))
-    c.memory.remember("work", pid, "order", {**receipt, "approval": approval["id"]}, source=approval["id"], at=c.at)
-    c.set_status(pid, "pilot_ordered", approval["id"])
+    c.memory.remember("work", pid, "order_pending", {"order": order, "channel": product["delivery_channel"]["kind"],
+                                                     "product": product_id, "attempts": 0},
+                      source=approval["id"], at=c.at)
+    return _submit(c, pid)
+
+
+def _submit(c: Ctx, pid: str) -> dict:
+    pend = c.memory.get("work", pid, "order_pending")
+    if not pend:
+        return {"result": "nothing_pending"}
+    order = pend["order"]
+    channel = c.channels.get(pend["channel"])
+    if channel is None:
+        c.tell_owner(AGENT, "blocked", f"No {pend['channel']} channel is connected; pilot for {pid} not placed yet.")
+        return {"result": "no_channel"}
+    try:
+        receipt = channel.submit_order(order)
+    except Exception as e:  # noqa: BLE001  (a 503 window or a timeout: retried by the heartbeat)
+        pend["attempts"] = int(pend.get("attempts", 0)) + 1
+        pend["last_error"] = f"{type(e).__name__}: {e}"[:300]
+        c.memory.remember("work", pid, "order_pending", pend, source=c.event_id or "heartbeat", at=c.at)
+        c.trace(AGENT, "submit_order_failed", {"person": pid, "order": order["order_id"], "attempt": pend["attempts"],
+                                               "error": pend["last_error"]})
+        if pend["attempts"] == 3:
+            c.tell_owner(AGENT, "delivery_trouble", f"The delivery service has refused pilot order {order['order_id']} 3 times; still retrying.")
+        return {"result": "submit_failed", "attempt": pend["attempts"]}
+    c.memory.remember("work", pid, "order", {**receipt, "approval": order.get("approval_id"), "state": receipt.get("status")},
+                      source=order.get("approval_id") or order["order_id"], at=c.at)
+    c.memory.forget("work", pid, at=c.at, key="order_pending")
+    c.set_status(pid, "pilot_ordered", order.get("approval_id"))
     c.trace(AGENT, "submit_order", {"person": pid, "order": order["order_id"], "receipt": receipt})
-    c.tell_owner(AGENT, "pilot_ordered", f"Pilot order {order['order_id']} placed for {pid} ({receipt['status']}).")
+    c.tell_owner(AGENT, "pilot_ordered", f"Pilot order {order['order_id']} placed for {pid} ({receipt.get('status')}).")
+    _tell_customer(c, pid, pend["product"], "ordered")
     return {"result": "ordered", "receipt": receipt}
+
+
+STATE_WORDS = {
+    "ordered": "your pilot order is placed with the delivery team, and work starts from the specs you send",
+    "queued": "your pilot is queued and will start shortly",
+    "discovering": "the team is reading your first specs",
+    "building": "the first changes are being built",
+    "testing": "the changes are being tested",
+    "deploying": "the changes are being released",
+    "live": "the first change is released and ready for your acceptance",
+    "failed": "the delivery hit a problem; the owner will contact you directly about it",
+}
+
+
+def _tell_customer(c: Ctx, pid: str, product_id: str, state: str) -> dict:
+    """Keep the customer informed: one short, number-free update per order state (key status:<p>:<state>)."""
+    words = STATE_WORDS.get(state)
+    if not words:
+        return {"result": "no_update_for_state", "state": state}
+    person = c.person(pid)
+    first = (person.get("name") or "there").split(" ")[0]
+    msg = {"kind": "reply", "subject": "Your pilot: an update",
+           "body": f"Hello {first},\n\nA short update: {words}. I will write again when it moves on.\n\n"
+                   f"{c.registry.owner.get('signature', c.registry.owner.get('business_name', ''))}"}
+    from ..outbox import idem_key
+    key = idem_key("status", pid, state)
+    action = Action("send_status_update", AGENT, c.at, pid, person.get("company_id"), product_id, msg)
+    d = c.decide(action)
+    row, created = c.outbox.put(key, action, d, session_id=c.session_id, versions=c.registry.versions())
+    c.trace(AGENT, "status_update_queued" if created else "status_update_exists", {"person": pid, "state": state, "status": row["status"]})
+    if state == "failed":
+        c.tell_owner(AGENT, "delivery_failed", f"The pilot for {pid} failed at the delivery service; please contact them.")
+    return {"result": row["status"], "key": key}
+
+
+def heartbeat(c: Ctx) -> list[dict]:
+    """Retry pilot orders that failed to submit; poll order_status for orders not yet final."""
+    out = []
+    for pid in c.memory.subjects("work"):
+        if c.memory.get("work", pid, "order_pending"):
+            out.append({"person": pid, **_submit(c, pid)})
+            continue
+        order = c.memory.get("work", pid, "order")
+        if not order or order.get("state") in ("live", "failed"):
+            continue
+        channel = next((ch for ch in c.channels.values() if hasattr(ch, "order_status")), None)
+        if channel is None:
+            continue
+        try:
+            st = channel.order_status(order["order_id"])
+        except Exception as e:  # noqa: BLE001
+            c.trace(AGENT, "order_status_failed", {"person": pid, "error": f"{type(e).__name__}: {e}"[:200]})
+            continue
+        out.append({"person": pid, **on_order_update(c, {"order_id": order["order_id"], "state": st.get("state") or st.get("status")})})
+    return out
+
+
+def on_order_update(c: Ctx, d: dict) -> dict:
+    oid = str(d.get("order_id") or "")
+    pid = oid.removeprefix("pilot-") if oid.startswith("pilot-") else d.get("person_id")
+    order = c.memory.get("work", pid, "order") if pid else None
+    if not order:
+        c.trace(AGENT, "order_update_unknown", {"data": d})
+        return {"result": "unknown_order"}
+    state = str(d.get("state") or d.get("status") or "").lower()
+    if not state or state == order.get("state"):
+        return {"result": "no_change", "state": state}
+    c.memory.remember("work", pid, "order", {**order, "state": state}, source=c.event_id or "order_status", at=c.at)
+    c.trace(AGENT, "order_status", {"person": pid, "order": oid, "from": order.get("state"), "to": state})
+    product_id = c.memory.get("prospect", pid, "fit", {}).get("product") or next(iter(c.registry.products))
+    return {"result": "updated", "state": state, "customer": _tell_customer(c, pid, product_id, state)}
+
+
+def on_call_update(c: Ctx, d: dict) -> dict:
+    """A booked call changed (held, cancelled, moved): record it and tell the owner; the owner's
+    people decide what happens next, the agent does not re-book on its own."""
+    pid = d.get("person_id")
+    state = str(d.get("state") or d.get("status") or "").lower()
+    if pid:
+        c.memory.append("prospect", pid, "history", {"at": c.at, "dir": "event", "id": c.event_id, "summary": f"call {state}"},
+                        source=c.event_id or "call", at=c.at)
+        if state in ("cancelled", "canceled", "no_show", "declined"):
+            c.set_status(pid, "in_conversation")
+    c.trace(AGENT, "call_update", {"person": pid, "state": state, "data": d})
+    c.tell_owner(AGENT, "call_update", f"Call update for {pid or 'unknown'}: {state or d}")
+    return {"result": "recorded", "state": state}

@@ -39,7 +39,7 @@ def _record_and_queue(c: Ctx, pid: str, key: str, action: Action) -> dict:
     if created and row["status"] == "waiting":
         c.tell_owner(AGENT, "approval_needed", f"A message to {pid} waits for you: " + "; ".join(d.reasons),
                      {"outbox": key})
-    return {"key": key, "result": row["status"]}
+    return {"key": key, "result": row["status"], "rules": d.rules, "reasons": d.reasons}
 
 
 def first_touch(c: Ctx, pid: str, product_id: str) -> dict:

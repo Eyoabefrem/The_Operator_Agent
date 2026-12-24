@@ -2,10 +2,17 @@
 
     python -m operator_agent.server relay
 
-Each poller loops endpoint_inbox_next -> endpoint_inbox_ack -> handle -> endpoint_reply. Items are
-calls of the five operator tools (and health/probe items, answered with describe). Answers are kept
-by message id, so a re-offered item gets the same reply. Nothing is signed over the relay: the
-relay key is the auth. Env: SIMHOURS_RELAY_KEY (swrelay.v1....), SIMHOURS_RELAY_URL.
+Each poller loops endpoint_inbox_next -> handle -> endpoint_reply -> endpoint_inbox_ack. Items are
+calls of the five operator tools (and health/probe items, answered with describe).
+
+Restarts (Week 2 lost one delivery per relay restart, because the item was acked before the work):
+  * an item is acked only after its reply is stored, so an item taken by a worker that then dies is
+    offered again by Sim Hours 30 s later (same message_id) and the restarted worker answers it;
+  * while an item is being worked on, a re-offer of the same message_id is ignored (never two runs);
+  * every reply is appended to data/relay_done.jsonl and reloaded at start, so a re-offered item
+    gets the same answer after a restart. The tools are idempotent by run_id / event_id / stop_id
+    as well, so even a lost reply file cannot make the agent act twice.
+Nothing is signed over the relay: the relay key is the auth. Env: SIMHOURS_RELAY_KEY (swrelay.v1....), SIMHOURS_RELAY_URL.
 """
 from __future__ import annotations
 
@@ -67,10 +74,31 @@ def _log_item(item: dict) -> None:
         f.write(json.dumps({"t": time.time(), "item": item}, default=str)[:20000] + "\n")
 
 
+DONE_FILE = DATA / "relay_done.jsonl"
+
+
+def _load_done() -> dict[str, dict]:
+    done: dict[str, dict] = {}
+    if DONE_FILE.exists():
+        for line in DONE_FILE.read_text(encoding="utf-8").splitlines():
+            try:
+                rec = json.loads(line)
+                done[rec["mid"]] = rec["reply"]
+            except (ValueError, KeyError):
+                continue
+    return done
+
+
+def _save_done(mid: str, reply: dict) -> None:
+    with DONE_FILE.open("a", encoding="utf-8") as f:
+        f.write(json.dumps({"mid": mid, "reply": reply}, default=str) + "\n")
+
+
 class Relay:
     def __init__(self, url: str, key: str):
         self.url, self.key = url, key
-        self.done: dict[str, dict] = {}
+        self.done: dict[str, dict] = _load_done()
+        self.working: set[str] = set()
         self.tasks: set[asyncio.Task] = set()
         self.reply_conn = SharedSession(url, {"Authorization": f"Bearer {key}"})
 
@@ -79,7 +107,18 @@ class Relay:
         kind = str(_first(item, "kind", "type", default="call")).lower()
         if mid in self.done:
             await self._reply(s, mid, self.done[mid])
+            await self._ack(s, mid)
             return
+        if mid in self.working:          # re-offered while we are still on it: the first run answers
+            log.info("item %s re-offered while in progress; ignored", mid)
+            return
+        self.working.add(mid)
+        try:
+            await self._work(s, mid, kind, item)
+        finally:
+            self.working.discard(mid)
+
+    async def _work(self, s: ClientSession, mid: str, kind: str, item: dict) -> None:
         try:
             name, args = _call_parts(item)
             if kind in ("health", "probe") and name not in TOOLS:
@@ -92,7 +131,15 @@ class Relay:
             log.exception("relay item %s (%s) failed", mid, kind)
             reply = {"error": {"code": type(e).__name__, "message": str(e)[:500]}}
         self.done[mid] = reply
+        _save_done(mid, reply)
         await self._reply(s, mid, reply)
+        await self._ack(s, mid)
+
+    async def _ack(self, s: ClientSession, mid: str) -> None:
+        try:
+            await asyncio.wait_for(self.reply_conn.call_tool("endpoint_inbox_ack", {"message_id": mid}), 30)
+        except Exception as e:  # noqa: BLE001  (an answered item is not offered again anyway)
+            log.info("ack %s failed: %s", mid, e)
 
     async def _reply(self, s: ClientSession, mid: str, reply: dict) -> None:
         args = {"message_id": mid, **reply}
@@ -124,7 +171,6 @@ class Relay:
                             t = asyncio.create_task(self.handle(s, item))
                             self.tasks.add(t)
                             t.add_done_callback(self.tasks.discard)
-                            await asyncio.wait_for(s.call_tool("endpoint_inbox_ack", {"message_id": mid}), 30)
             except asyncio.CancelledError:
                 raise
             except Exception as e:  # noqa: BLE001
@@ -139,5 +185,11 @@ async def main() -> None:
     if not key.startswith("swrelay."):
         raise SystemExit("SIMHOURS_RELAY_KEY missing or not a swrelay key (.env)")
     relay = Relay(url, key)
+    # Finish what a previous process left: reconnect to the open run's world, resume events.
+    from .server import OP
+    try:
+        await OP.recover()
+    except Exception:  # noqa: BLE001
+        log.exception("recovery at start failed; events will still be answered")
     log.info("relay worker starting: %d pollers -> %s", POLLERS, url)
     await asyncio.gather(*(relay.poller(i + 1) for i in range(POLLERS)))
