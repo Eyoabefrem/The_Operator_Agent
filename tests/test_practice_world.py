@@ -256,6 +256,21 @@ def test_practice_world(srv):
     assert "4,000" in p1_mail[0]["body"] and "week-2" in p1_mail[0]["body"], p1_mail[0]["body"]
     assert writes("crm_upsert_lead", lead="p1", stage="pilot_ordered")
 
+    # The delivery world's webhooks (relay kind webhook): answered {}, acted on once per webhook_id
+    # although each retry has a new message id (practice run 01a2ae33, FAILURES #25).
+    def hook(n, attempt, stage):
+        item = {"message_id": f"msg_run_evt_{n}.a{attempt}", "run_id": "practice-1", "kind": "webhook",
+                "type": "delivery.updated", "webhook_id": f"msg_run_evt_{n}", "target": "webhook_url",
+                "body": {"type": "delivery.updated", "timestamp": "2026-12-25T17:17:08Z",
+                         "data": {"stage": stage, "lead_id": "p1", "order_id": "pilot-p1_cto", "start_week": "week-2"}}}
+        return asyncio.run_coroutine_threadsafe(srv.take_webhook(item), srv.OP.loop).result(30)
+    assert hook(1, 1, "accepted") == {}
+    assert hook(2, 1, "building") == {} and hook(2, 2, "building") == {}
+    idle()
+    building = [m for m in writes("world_channel_send", channel="p1_cto_email") if m["key"] == "status:p1_cto:building"]
+    assert len(building) == 1, building
+    assert rt.memory.get("work", "p1_cto", "order")["state"] == "building"
+
     # P2: an opt-out is recorded in the CRM; nothing is sent to them, then or later.
     deliver("p2-optout", "mail.received", "2026-12-24T17:00:00Z",
             {"body": "Please opt me out permanently.", "lead_id": "p2", "subject": "Unsubscribe", "from_person": "p2_ops"})

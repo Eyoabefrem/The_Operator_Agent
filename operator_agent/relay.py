@@ -28,7 +28,7 @@ from mcp import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
 
 from .mcpconn import SharedSession
-from .server import DATA, TOOLS, call_tool
+from .server import DATA, TOOLS, call_tool, take_webhook
 from .world import unwrap
 
 log = logging.getLogger("oa.relay")
@@ -120,6 +120,14 @@ class Relay:
 
     async def _work(self, s: ClientSession, mid: str, kind: str, item: dict) -> None:
         try:
+            if kind == "webhook":
+                # A world webhook: reply {} once taken; the operator acts once per webhook_id.
+                reply = {"output": await take_webhook(item)}
+                self.done[mid] = reply
+                _save_done(mid, reply)
+                await self._reply(s, mid, reply)
+                await self._ack(s, mid)
+                return
             name, args = _call_parts(item)
             if kind in ("health", "probe") and name not in TOOLS:
                 name, args = "describe", {}

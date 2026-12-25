@@ -688,6 +688,36 @@ class Operator:
         except asyncio.TimeoutError:
             return {"event_id": eid, "status": "accepted", "summary": "working; the result is recorded when done"}
 
+    def _last_virtual_now(self) -> str:
+        run = self.rt.store.flag("open_run")
+        rows = self.rt.store.q("SELECT MAX(json_extract(payload, '$.at')) AS at FROM events WHERE session_id=?", (run,))
+        at = rows[0]["at"] if rows else None
+        if not at and SESSION_FILE.exists():
+            at = json.loads(SESSION_FILE.read_text(encoding="utf-8")).get("at")
+        return at or "1970-01-01T00:00:00+00:00"
+
+    async def webhook(self, item: dict) -> dict:
+        """A world webhook over the relay (kind webhook, e.g. delivery.updated): answered {} within a few
+        seconds (its deadline is 10 s), acted on once per webhook_id; retries come with new message ids
+        and the same webhook_id. Unhandled webhooks were retried and failed in practice run 01a2ae33
+        (FAILURES #25)."""
+        body = item.get("body") if isinstance(item.get("body"), dict) else {}
+        wid = str(item.get("webhook_id") or item.get("message_id") or "")
+        typ = str(item.get("type") or body.get("type") or "")
+        run = str(item.get("run_id") or "")
+        self._raw("webhook", {"webhook_id": wid, "type": typ, "run_id": run, "data": body.get("data")})
+        open_run = self.rt.store.flag("open_run")
+        if not wid or (run and open_run and run != open_run):
+            return {}
+        args = {"event_id": f"hook:{wid}", "kind": typ, "virtual_now": self._last_virtual_now(),
+                "payload": body.get("data") if isinstance(body.get("data"), dict) else {}}
+        task = asyncio.create_task(self.deliver(args))     # deliver is idempotent by event_id
+        try:
+            await asyncio.wait_for(asyncio.shield(task), timeout=4)
+        except asyncio.TimeoutError:
+            pass                                            # still working: the answer is {} either way
+        return {}
+
     async def _run(self, eid: str, ev: dict, args: dict) -> dict:
         try:
             out = await asyncio.to_thread(self.rt.deliver, ev)
@@ -1052,6 +1082,10 @@ async def stop(stop_id: str, reason: str = "", virtual_now: str = "") -> dict:
 
 TOOLS = {"describe": lambda a: OP.describe(), "start_session": OP.start_session, "deliver": OP.deliver,
          "status": lambda a: OP.status(), "stop": OP.stop}
+
+
+async def take_webhook(item: dict) -> dict:
+    return await OP.webhook(item)
 
 
 async def call_tool(name: str, args: dict) -> dict:
