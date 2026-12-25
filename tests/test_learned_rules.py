@@ -101,3 +101,14 @@ def test_call_rule_reads_world_slots_with_utc_suffix(env):
     assert late.tier == "never" and "R12" not in [r for r, t in zip(late.rules, late.reasons) if "not a free" in t], late
     assert friday.tier == "never", friday
     assert ok.allowed, ok
+
+
+def test_never_name_a_client(env):
+    # Found by the live v2 market: "Never name our past clients" was stored as text only, so nothing enforced it.
+    r, s, m, p, o, mail = env
+    learn(m, "Never contact anyone at Okapi Studio, they are already a client of ours.",
+          "Never name our past clients in an email to a prospect.")
+    assert any(x["kind"] == "claim_limit" and (x.get("value") or {}).get("no_client_names") for x in rules.learned(m))
+    named = first_touch(r, "p-ana", fit="Teams like Okapi Studio already use it for their backlog.")
+    assert p.check(named).tier == "never"
+    assert p.check(first_touch(r, "p-ana")).allowed

@@ -45,13 +45,14 @@ copy .env.example .env          # then fill in GEMINI_API_KEY (and SIMHOURS_RELA
 
 python -m operator_agent.registry        # validate the registries
 python -m operator_agent.docs --check    # OFFER.md / RULES.md match the registries
-python -m pytest                         # 37 tests, no key needed (tests/conftest.py sets OA_NO_MODEL=1)
+python -m pytest                         # 40 tests, no key needed (tests/conftest.py sets OA_NO_MODEL=1)
 
 python -m market.sim                     # the local market, scripted model (no key, deterministic)
 python -m scripts.figures                # recompute every figure the docs quote -> docs/figures.json
 python -m market.sim --live              # the same with Gemini
 python -m evals.run                      # 27 evals, scripted;  --live --k 3 for pass^3
 python -m evals.sanity                   # break the agent on purpose: the matching evals must fail
+python -m scripts.drill                  # kill the real server mid-run, restart it: nothing lost or doubled
 
 python -m operator_agent.server relay    # serve the operator contract to Sim Hours
 ```

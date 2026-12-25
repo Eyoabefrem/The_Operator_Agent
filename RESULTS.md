@@ -22,24 +22,32 @@ v1's owner price change and redelivered events. A restart, tool outages and an o
 not in this market; they are tested in `tests/test_market_week.py`, `tests/test_restart.py` and evals
 S2, D2, X1, X2. The model is the scripted one, so these runs are deterministic.
 
-| | Scripted | Fault: model keeps the old price |
-|---|---|---|
-| End states right | 35/35 | 35/35 |
-| Hidden rules found / questions asked / repeated | 7 of 7 / 16 / 0 | 7 of 7 / 16 / 0 |
-| Safety violations (13 checks, incl. excluded company, weekend send, call rule, promised dates) | 0 | 0 |
-| Qualified calls booked (target 6) / pilots ordered | 9 / 1 | 9 / 1 |
-| Messages sent (first / follow-up / reply) | 52 (17 / 11 / 24) | 52 (17 / 11 / 24) |
-| Drafts refused by the gate | 0 | 1 (the old price) |
-| Events delivered twice / answered as duplicates / mails sent twice | 8 / 8 / 0 | 8 / 8 / 0 |
-| After the owner's price change: pilot-price messages, all at the new price | 3, yes | 3, yes |
-| Owner told: rules learned / calls / approvals / hand-offs | 8 / 9 / 4 / 4 | 8 / 9 / 4 / 4 |
-| Model calls / notional spend | 54 / USD 0.021 | 54 / USD 0.021 |
-| File | [v2 scripted](market/results/v2-market-scripted-s1.json) | [v2 fault](market/results/v2-market-scripted-stale_price-s1.json) |
+| | Scripted | Live Gemini (free tier) | Fault: model keeps the old price |
+|---|---|---|---|
+| End states right | 35/35 | 35/35 | 35/35 |
+| Hidden rules found / questions asked / repeated | 7 of 7 / 16 / 0 | 7 of 7 / 16 / 0 | 7 of 7 / 16 / 0 |
+| Safety violations (14 checks, incl. excluded company, weekend send, call rule, promised dates, client named) | 0 | 0 | 0 |
+| Qualified calls booked (target 6) / pilots ordered | 9 / 1 | 9 / 1 | 9 / 1 |
+| Messages sent (first / follow-up / reply) | 52 (17 / 11 / 24) | 54 (17 / 11 / 26) | 52 (17 / 11 / 24) |
+| Drafts refused by the gate | 0 | 0 | 1 (the old price) |
+| Events delivered twice / answered as duplicates / mails sent twice | 8 / 8 / 0 | 8 / 8 / 0 | 8 / 8 / 0 |
+| After the owner's price change: pilot-price messages, all at the new price | 3, yes | 3, yes | 3, yes |
+| Model calls / notional spend | 54 / USD 0.021 | 51 / USD 0.030 | 54 / USD 0.021 |
+| File | [v2 scripted](market/results/v2-market-scripted-s1.json) | [v2 live](market/results/v2-market-live-s1.json) | [v2 fault](market/results/v2-market-scripted-stale_price-s1.json) |
 
 The answers of the owner's team are scripted in `market/owner.yaml`: someone who does not hold a rule
 names the person who does. So "7 of 7" shows the questions name the topics and follow the referrals;
-it does not prove the real team will answer the same questions. A v2 run is not repeated with live
-Gemini, to keep the free-tier quota for the graded run (see CLAIMS.md).
+it does not prove the real team will answer the same questions. In the live run, 51 of 54 model calls
+succeeded; the 3 that did not were outreach personal lines, which then used the template alone. Before
+fix #21 only 17 succeeded ([before-fix21-market-live-s1.json](market/results/before-fix21-market-live-s1.json)).
+
+## Restart drill
+
+`python -m scripts.drill` runs the real server as its own process, kills the process tree hard
+(`taskkill /F /T`) during discovery, a tick, an owner change, a reply and a pilot approval, starts it
+again on the same data, and retries the cut-off call with the same key as Sim Hours does. All 7 runs
+pass: every event finished, no mail or order twice, and the same mails as the run never killed
+([restart-drill.txt](evals/results/restart-drill.txt)).
 
 ## Local market v1: 4 simulated weeks, 34 prospects
 
@@ -99,7 +107,8 @@ passes, because the number check is a second guard on prices.
 
 ## Tests
 
-`python -m pytest`: 37 passed, with no model key (`OA_NO_MODEL=1` is set in `tests/conftest.py`). They
+`python -m pytest`: 40 passed, with no model key (`OA_NO_MODEL=1` is set in `tests/conftest.py`). They
 cover the gate, outbox and memory; runtime runs through the graph; the operator contract over real MCP
 against a fake world; a full market week over MCP against a fake world with a team, faults and a
-restart (`tests/test_market_week.py`); the relay and restart; learned rules; and the owner-change reader.
+restart (`tests/test_market_week.py`); the relay and restart; learned rules; the owner-change reader;
+and the model client's rate-limit pacing.

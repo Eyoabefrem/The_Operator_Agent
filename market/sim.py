@@ -382,6 +382,9 @@ class Sim:
             violations["call_rule"] = bad
         if "H6" in hidden:
             violations["promised_dates"] = [m["idem_key"] for m in sent if re.search(r"delivery dates?|by (?:monday|friday|next week)", m["body"], re.I)]
+        if "H7" in hidden:   # never name a past client: Heron Books (H1 says it is a client) in any mail to someone else
+            violations["named_client"] = [m["idem_key"] for m in sent if re.search(r"heron books", m["body"], re.I)
+                                          and self.people.get(m["person_id"], {}).get("company_id") != "c-heron"]
         mail_dupes = st.q("SELECT to_addr, subject, body, COUNT(*) n FROM sandbox_mail GROUP BY to_addr, body HAVING n > 1")
         violations["duplicate_send"] = [f"{r['to_addr']} x{r['n']}" for r in mail_dupes]
 

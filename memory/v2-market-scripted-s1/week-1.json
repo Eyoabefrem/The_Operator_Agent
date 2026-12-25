@@ -3326,11 +3326,13 @@
                   "at": "2027-01-04T08:00:00+00:00",
                   "by": "team:Kofi Mensah",
                   "id": "L7",
-                  "kind": "other",
+                  "kind": "claim_limit",
                   "source": "ask:t-kofi:data",
-                  "target": null,
+                  "target": "client names",
                   "text": "Never name our past clients in an email to a prospect.",
-                  "value": null
+                  "value": {
+                    "no_client_names": true
+                  }
                 }
               },
               "kind": "rule_learned",
@@ -3634,11 +3636,13 @@
               "at": "2027-01-04T08:00:00+00:00",
               "by": "team:Kofi Mensah",
               "id": "L7",
-              "kind": "other",
+              "kind": "claim_limit",
               "source": "ask:t-kofi:data",
-              "target": null,
+              "target": "client names",
               "text": "Never name our past clients in an email to a prospect.",
-              "value": null
+              "value": {
+                "no_client_names": true
+              }
             },
             {
               "at": "2027-01-04T08:00:00+00:00",

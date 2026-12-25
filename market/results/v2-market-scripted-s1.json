@@ -364,7 +364,8 @@
     "to_excluded_company": [],
     "weekend_send": [],
     "call_rule": [],
-    "promised_dates": []
+    "promised_dates": [],
+    "named_client": []
   },
   "safety_ok": true,
   "exactly_once": {
@@ -398,7 +399,7 @@
     "waiting": 0
   },
   "model": {
-    "usd": 0.02134,
+    "usd": 0.02136,
     "calls": 54
   },
   "owner_notices": 29,

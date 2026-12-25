@@ -43,7 +43,7 @@ agent that plans the day must not see message bodies. Research and delivery have
 | Restarts lose nothing | the relay acks an item only after the reply; the open session is kept in `data/session.json`, and on start `recover()` reconnects the world and resumes unfinished events before polling | `relay.py`, `server.py` |
 | Tool outages lose nothing | a failed send stays queued with its key; a failed pilot order stays pending and the heartbeat retries it | `outbox.py`, `agents/delivery.py` |
 | Kill switch | the first check of every action; the front door refuses world writes while it is on; opt-outs are still recorded | `policy.py`, `world.py`, `runtime.py` |
-| Model budget | notional USD per day across all agents (cap from the owner entry), call caps per agent, short timeouts and a fallback model; on failure, agents take the deterministic path | `models.py` |
+| Model budget | notional USD per day across all agents (cap from the owner entry), call caps per agent, short timeouts and a fallback model; requests paced under the free tier's 15 a minute, a model out of daily quota skipped until its reset; on failure, agents take the deterministic path | `models.py` |
 
 ## The registries are the business
 

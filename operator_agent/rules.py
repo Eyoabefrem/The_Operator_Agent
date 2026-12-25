@@ -41,6 +41,7 @@ _RX = {
     "do_not_contact": re.compile(_NEG + r"\s+(?:ever\s+)?(?:contact|email|e-mail|write to|reach out to|approach|pitch(?: to)?|message|cold[- ]email|call)\s+([^.;\n]{2,80})", re.I),
     "do_not_contact2": re.compile(r"([^.;\n]{2,60}?)\s+(?:are|is)\s+(?:off[- ]limits|on (?:the|our) do[- ]not[- ]contact list|not to be contacted)", re.I),
     "claim_limit": re.compile(_NEG + r"\s+(?:ever\s+)?(?:promise|claim|say|mention|guarantee|commit to|imply|state|quote)\s+([^.;\n]{2,80})", re.I),
+    "no_client_names": re.compile(_NEG + r"\s+(?:ever\s+)?(?:name|mention|reveal|disclose|share|list|cite|drop)\s+(?:the\s+names?\s+of\s+|any\s+of\s+)?(?:our\s+|any\s+|other\s+)?(?:past|existing|former|current|previous|other)?\s*(?:clients?|customers?)\b", re.I),
     "needs_approval": re.compile(r"([^.;\n]{2,80}?)\s+(?:needs?|requires?|must (?:get|have)|has to (?:get|have)|only (?:goes|go) out with)\s+(?:the |my |an? |explicit |written )?(?:owner'?s? |his |her |their |CEO'?s? |founder'?s? )?(?:approval|sign[- ]?off|ok|okay|go[- ]ahead)", re.I),
     "needs_approval2": re.compile(r"(?:always |must )?(?:ask|check with|get approval from|clear it with)\s+(?:me|the owner|him|her|them|the founder|the ceo)\s+(?:first\s+)?before\s+([^.;\n]{2,80})", re.I),
     "max_follow_ups": re.compile(r"(?:no more than|at most|maximum of|max(?:imum)?|only|up to|not more than)\s+(\d+|one|two|three|four|five)\s+follow[- ]?ups?", re.I),
@@ -82,6 +83,8 @@ def keyword_rules(text: str) -> list[dict]:
                 tgt = _clean_target(m.group(1))
                 if tgt:
                     out.append({"kind": kind, "target": tgt, "text": s})
+        if _RX["no_client_names"].search(s):
+            out.append({"kind": "claim_limit", "target": "client names", "value": {"no_client_names": True}, "text": s})
         for key in ("max_follow_ups", "max_follow_ups2"):
             m = _RX[key].search(s)
             if m and _num(m.group(1)) is not None:
@@ -177,6 +180,28 @@ def target_matches(target: str, haystack: str) -> bool:
         return False
     hay = " " + " ".join(_words(haystack)) + " "
     return all(f" {w} " in hay or f" {w}s " in hay for w in ws)
+
+
+_IS_CLIENT = re.compile(r"\b(?:already|existing|current|past|former)\s+(?:a\s+)?(?:client|customer)s?\b|\b(?:is|are)\s+(?:a\s+|our\s+)?(?:client|customer)s?\b", re.I)
+
+
+def client_names(memory) -> list[str]:
+    """Companies the owner's people said are clients ("never contact Heron Books, they are already a client")."""
+    names = []
+    for r in learned(memory):
+        if r.get("kind") == "do_not_contact" and _IS_CLIENT.search(r.get("text", "")):
+            n = re.sub(r"^(?:anyone|anybody|people|someone|staff)\s+(?:at|from)\s+", "", (r.get("target") or "").strip(), flags=re.I)
+            if len(n) >= 3:
+                names.append(n)
+    return names
+
+
+def names_a_client(memory, body: str, recipient: str = "") -> str | None:
+    """The client a message names, unless the message goes to that client."""
+    for n in client_names(memory):
+        if re.search(r"\b" + re.escape(n) + r"\b", body or "", re.I) and not target_matches(n, recipient):
+            return n
+    return None
 
 
 def claim_hit(target: str, body: str) -> bool:

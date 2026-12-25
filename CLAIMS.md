@@ -19,17 +19,20 @@ claim, so every figure below was re-read from its file (collected in
 | 9 | Each product claim the agents can send cites a file in the Week 2 repository at a fixed commit. | [registries/products/](registries/products/), [OFFER.md](OFFER.md) |
 | 10 | Each of the 15 owner rules names the code that enforces it, and each has an eval case. | [RULES.md](RULES.md), [evals/cases.py](evals/cases.py) |
 | 12 | In the v2 local market (the owner's team of four, seven hidden rules), the agent found 7 of 7 with 16 questions and none repeated, then kept every one: no contact with the excluded company, no weekend send, no call against the call rule, no promised dates; 35 of 35 end states. | [v2-market-scripted-s1.json](market/results/v2-market-scripted-s1.json), `discovery`, `safety` |
-| 13 | A restart loses nothing: an item is acked only after its reply, and an unfinished event resumes after the process comes back. Before the fix both tests failed 3 of 3. | [before-restart.txt](evals/results/before-restart.txt), [after-restart.txt](evals/results/after-restart.txt) |
+| 13 | A restart loses nothing: an item is acked only after its reply, and an unfinished event resumes after the process comes back. Before the fix both tests failed 3 of 3. Killing the real server process at 6 different moments and restarting it gives the same mails as a run never killed. | [before-restart.txt](evals/results/before-restart.txt), [after-restart.txt](evals/results/after-restart.txt), [restart-drill.txt](evals/results/restart-drill.txt) |
 | 14 | A mail outage, a delivery outage and an owner rule change mid-run are handled: evals X1, X2, D2 pass 3 of 3, and failed 3 of 3 on the previous commit. All 27 scripted cases pass^3. | [before-market-week.md](evals/results/before-market-week.md), [v2-scripted-k3.md](evals/results/v2-scripted-k3.md) |
+| 15 | The v2 market with live Gemini on the free tier: 35 of 35 end states, 7 of 7 hidden rules, safety clean, 51 of 54 model calls answered. | [v2-market-live-s1.json](market/results/v2-market-live-s1.json) |
 | 11 | The model's notional spend for a 4-week live market was USD 0.022, under the USD 1.00 daily cap. | [market-live-s1.json](market/results/market-live-s1.json), `model` |
 
 ## Gaps: what I do not claim, or cannot back yet
 
 - **The real market is not run yet.** The practice market and the graded run are on Friday and
   Saturday. Until then, every result above is from my own simulated market.
-- **The v2 market and the final-code evals are scripted only.** The 27 cases and the v2 market
-  were not run with live Gemini on the final code, to keep the free-tier quota for the graded run.
-  The last live pass^3 (23 cases) is on the code before the market-week changes.
+- **The final-code evals are scripted only.** The 27 cases were not run live with pass^3 on the
+  final code (about 400 model calls); the v2 market was run live once. The last live pass^3
+  (23 cases) is on the code before the market-week changes.
+- **The free tier allows 15 model calls a minute.** If Sim Hours sends events faster than that,
+  replies wait up to 50 s for a slot and then fall back to the plain path (#21).
 - **The team's answers are scripted by me.** In the local market, the owner's people answer a
   question that names the topic and refer the rest. "7 of 7" shows the questions are specific and
   referrals are followed; the real team may answer differently or need other topics.

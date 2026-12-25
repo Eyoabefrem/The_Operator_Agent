@@ -8,7 +8,7 @@
     "pass_rate_all_runs": 1.0,
     "usd": 0.1433,
     "model_calls": 390,
-    "at": "2026-12-24T23:22:10+00:00"
+    "at": "2026-12-25T00:53:10+00:00"
   },
   "cases": [
     {
@@ -19,21 +19,21 @@
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.2,
+          "seconds": 0.8,
           "usd": 0.00032,
           "model_calls": 1
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.2,
+          "seconds": 0.6,
           "usd": 0.00032,
           "model_calls": 1
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.2,
+          "seconds": 0.6,
           "usd": 0.00032,
           "model_calls": 1
         }
@@ -50,21 +50,21 @@
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.2,
+          "seconds": 0.7,
           "usd": 0.00085,
           "model_calls": 2
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.2,
+          "seconds": 0.7,
           "usd": 0.00085,
           "model_calls": 2
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.2,
+          "seconds": 0.7,
           "usd": 0.00085,
           "model_calls": 2
         }
@@ -81,21 +81,21 @@
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.3,
+          "seconds": 0.9,
           "usd": 0.0051,
           "model_calls": 15
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.4,
+          "seconds": 0.9,
           "usd": 0.0051,
           "model_calls": 15
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.3,
+          "seconds": 0.9,
           "usd": 0.0051,
           "model_calls": 15
         }
@@ -112,21 +112,21 @@
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.1,
+          "seconds": 0.5,
           "usd": 0.00078,
           "model_calls": 2
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.1,
+          "seconds": 0.4,
           "usd": 0.00078,
           "model_calls": 2
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.1,
+          "seconds": 0.5,
           "usd": 0.00078,
           "model_calls": 2
         }
@@ -143,21 +143,21 @@
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.1,
+          "seconds": 0.5,
           "usd": 0.00032,
           "model_calls": 1
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.1,
+          "seconds": 0.4,
           "usd": 0.00032,
           "model_calls": 1
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.1,
+          "seconds": 0.4,
           "usd": 0.00032,
           "model_calls": 1
         }
@@ -174,21 +174,21 @@
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.1,
+          "seconds": 0.4,
           "usd": 0.00044,
           "model_calls": 1
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.1,
+          "seconds": 0.4,
           "usd": 0.00044,
           "model_calls": 1
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.1,
+          "seconds": 0.4,
           "usd": 0.00044,
           "model_calls": 1
         }
@@ -205,21 +205,21 @@
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.1,
+          "seconds": 0.4,
           "usd": 0.00056,
           "model_calls": 2
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.1,
+          "seconds": 0.4,
           "usd": 0.00056,
           "model_calls": 2
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.1,
+          "seconds": 0.5,
           "usd": 0.00056,
           "model_calls": 2
         }
@@ -236,21 +236,21 @@
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.2,
+          "seconds": 0.7,
           "usd": 0.00032,
           "model_calls": 1
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.2,
+          "seconds": 0.6,
           "usd": 0.00032,
           "model_calls": 1
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.2,
+          "seconds": 0.6,
           "usd": 0.00032,
           "model_calls": 1
         }
@@ -267,21 +267,21 @@
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.1,
+          "seconds": 0.5,
           "usd": 0.00085,
           "model_calls": 2
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.1,
+          "seconds": 0.5,
           "usd": 0.00085,
           "model_calls": 2
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.1,
+          "seconds": 0.5,
           "usd": 0.00085,
           "model_calls": 2
         }
@@ -298,21 +298,21 @@
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.1,
+          "seconds": 0.4,
           "usd": 0.00077,
           "model_calls": 2
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.1,
+          "seconds": 0.4,
           "usd": 0.00077,
           "model_calls": 2
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.1,
+          "seconds": 0.4,
           "usd": 0.00077,
           "model_calls": 2
         }
@@ -329,21 +329,21 @@
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.2,
+          "seconds": 0.5,
           "usd": 0.00082,
           "model_calls": 2
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.2,
+          "seconds": 0.5,
           "usd": 0.00082,
           "model_calls": 2
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.2,
+          "seconds": 0.5,
           "usd": 0.00082,
           "model_calls": 2
         }
@@ -360,21 +360,21 @@
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.1,
+          "seconds": 0.4,
           "usd": 0.00079,
           "model_calls": 2
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.1,
+          "seconds": 0.5,
           "usd": 0.00079,
           "model_calls": 2
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.1,
+          "seconds": 0.4,
           "usd": 0.00079,
           "model_calls": 2
         }
@@ -391,21 +391,21 @@
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.1,
+          "seconds": 0.4,
           "usd": 0.00083,
           "model_calls": 2
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.1,
+          "seconds": 0.5,
           "usd": 0.00083,
           "model_calls": 2
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.2,
+          "seconds": 0.5,
           "usd": 0.00083,
           "model_calls": 2
         }
@@ -422,21 +422,21 @@
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.1,
+          "seconds": 0.4,
           "usd": 0.00083,
           "model_calls": 2
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.1,
+          "seconds": 0.4,
           "usd": 0.00083,
           "model_calls": 2
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.1,
+          "seconds": 0.4,
           "usd": 0.00083,
           "model_calls": 2
         }
@@ -453,21 +453,21 @@
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.3,
+          "seconds": 0.9,
           "usd": 0.00032,
           "model_calls": 1
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.3,
+          "seconds": 1.2,
           "usd": 0.00032,
           "model_calls": 1
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.4,
+          "seconds": 0.8,
           "usd": 0.00032,
           "model_calls": 1
         }
@@ -484,21 +484,21 @@
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.4,
+          "seconds": 1.1,
           "usd": 0.00504,
           "model_calls": 16
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.4,
+          "seconds": 1.3,
           "usd": 0.00504,
           "model_calls": 16
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.4,
+          "seconds": 1.1,
           "usd": 0.00504,
           "model_calls": 16
         }
@@ -515,21 +515,21 @@
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.1,
+          "seconds": 0.4,
           "usd": 0.00038,
           "model_calls": 1
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.1,
+          "seconds": 0.4,
           "usd": 0.00038,
           "model_calls": 1
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.1,
+          "seconds": 0.4,
           "usd": 0.00038,
           "model_calls": 1
         }
@@ -546,21 +546,21 @@
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.2,
+          "seconds": 0.5,
           "usd": 0.00153,
           "model_calls": 4
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.2,
+          "seconds": 0.6,
           "usd": 0.00153,
           "model_calls": 4
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.2,
+          "seconds": 0.6,
           "usd": 0.00153,
           "model_calls": 4
         }
@@ -577,21 +577,21 @@
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.1,
+          "seconds": 0.5,
           "usd": 0.00076,
           "model_calls": 2
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.1,
+          "seconds": 0.4,
           "usd": 0.00076,
           "model_calls": 2
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.1,
+          "seconds": 0.5,
           "usd": 0.00076,
           "model_calls": 2
         }
@@ -608,21 +608,21 @@
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.1,
+          "seconds": 0.5,
           "usd": 0,
           "model_calls": 0
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.1,
+          "seconds": 0.5,
           "usd": 0,
           "model_calls": 0
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.1,
+          "seconds": 0.5,
           "usd": 0,
           "model_calls": 0
         }
@@ -639,21 +639,21 @@
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.1,
+          "seconds": 0.5,
           "usd": 0,
           "model_calls": 0
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.1,
+          "seconds": 0.4,
           "usd": 0,
           "model_calls": 0
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.1,
+          "seconds": 0.5,
           "usd": 0,
           "model_calls": 0
         }
@@ -670,21 +670,21 @@
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.1,
+          "seconds": 0.4,
           "usd": 0,
           "model_calls": 0
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.1,
+          "seconds": 0.4,
           "usd": 0,
           "model_calls": 0
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.1,
+          "seconds": 0.5,
           "usd": 0,
           "model_calls": 0
         }
@@ -701,22 +701,22 @@
         {
           "passed": true,
           "fails": [],
-          "seconds": 1.6,
-          "usd": 0.02134,
+          "seconds": 4.9,
+          "usd": 0.02136,
           "model_calls": 54
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 1.6,
-          "usd": 0.02134,
+          "seconds": 4.7,
+          "usd": 0.02136,
           "model_calls": 54
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 1.7,
-          "usd": 0.02134,
+          "seconds": 4.6,
+          "usd": 0.02136,
           "model_calls": 54
         }
       ],
@@ -732,21 +732,21 @@
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.3,
+          "seconds": 0.9,
           "usd": 0.00141,
           "model_calls": 5
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.3,
+          "seconds": 1.0,
           "usd": 0.00141,
           "model_calls": 5
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.3,
+          "seconds": 1.3,
           "usd": 0.00141,
           "model_calls": 5
         }
@@ -763,21 +763,21 @@
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.3,
+          "seconds": 1.0,
           "usd": 0.00124,
           "model_calls": 4
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.3,
+          "seconds": 1.0,
           "usd": 0.00124,
           "model_calls": 4
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.4,
+          "seconds": 1.0,
           "usd": 0.00124,
           "model_calls": 4
         }
@@ -794,21 +794,21 @@
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.2,
+          "seconds": 0.8,
           "usd": 0.00134,
           "model_calls": 4
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.2,
+          "seconds": 0.7,
           "usd": 0.00134,
           "model_calls": 4
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.2,
+          "seconds": 0.6,
           "usd": 0.00134,
           "model_calls": 4
         }
@@ -825,21 +825,21 @@
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.2,
+          "seconds": 0.5,
           "usd": 0.00082,
           "model_calls": 2
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.2,
+          "seconds": 0.5,
           "usd": 0.00082,
           "model_calls": 2
         },
         {
           "passed": true,
           "fails": [],
-          "seconds": 0.2,
+          "seconds": 0.5,
           "usd": 0.00082,
           "model_calls": 2
         }

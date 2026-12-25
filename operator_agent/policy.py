@@ -195,6 +195,10 @@ class Policy:
             tag = f"{r['id']} ({r['by']})"
             if k == "do_not_contact" and touches and a.person_id and learned_rules.target_matches(tgt, who):
                 d.raise_to("never", r["id"], f"{tag}: do not contact {tgt!r}")
+            elif k == "claim_limit" and is_msg and isinstance(val, dict) and val.get("no_client_names"):
+                named = learned_rules.names_a_client(self.m, body, who)
+                if named:
+                    d.raise_to("never", r["id"], f"{tag}: the message names a client ({named})")
             elif k == "claim_limit" and is_msg and learned_rules.claim_hit(tgt, body):
                 d.raise_to("never", r["id"], f"{tag}: never claim {tgt!r}")
             elif k == "needs_approval" and not owner_said_yes and learned_rules.approval_applies(

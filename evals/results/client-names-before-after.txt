@@ -1,0 +1,7 @@
+# Before: tests/test_learned_rules.py::test_never_name_a_client with rules.py and policy.py as in commit 4ae63e6
+E       assert False
+E        +  where False = any(<generator object test_never_name_a_client.<locals>.<genexpr> at 0x000001888A9F31D0>)
+1 failed, 8 deselected in 1.36s
+
+# After: current code
+1 passed, 8 deselected in 0.67s
