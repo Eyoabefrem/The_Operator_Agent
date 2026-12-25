@@ -10,7 +10,7 @@ and no message left the sandbox.
 | What | Result | File |
 |---|---|---|
 | Check health (operator@1.0.0, relay) | passed on the third try; the first two failed on `output_schema` and `endpoint_timeout`, both fixed | [docs/simhours-checks.json](docs/simhours-checks.json) |
-| Check contract | passed, 10 of 10 rows | same file |
+| Check contract | passed, 10 of 10 rows; passed again on the final code (2026-12-25 02:08 UTC) | same file |
 | Practice market and graded run | **not run yet** (practice opens Fri 06:00 UTC) | to be added |
 
 ## Local market v2: the market week (final code)
