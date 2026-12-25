@@ -2,7 +2,7 @@
 
 # OFFER: Verified Delivery
 
-Owner: The owner (the developer who built the harness) (`registries/owners/vdh-owner.yaml`, v1).
+Owner: The owner (the developer who built the harness) (`registries/owners/vdh-owner.yaml`, v2).
 
 ## Verified Delivery Harness (fixed price per accepted change)
 
