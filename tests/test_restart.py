@@ -113,7 +113,7 @@ def test_restart_mid_run(srv):
     srv.OP = srv.Operator()                      # the restart: a new process, no start_session
     r = call("deliver", {"event_id": "m-1", "kind": "mail.received", "virtual_now": "2027-01-04T13:00:00+00:00",
                          "payload": {"from": "hana@brightledger.example", "subject": "Re: hi", "body": "Could we book a call?"}})
-    assert r["status"] == "handled", r
+    assert r["status"] in ("handled", "accepted"), r
     assert srv.OP.rt.store.event("t-crash")["done_at"], "the claimed event was never finished"
     replies = [w for w in WRITES if w["key"].startswith("reply:")]
     assert len(replies) == 1, f"the answer after the restart did not reach the world's mail: {WRITES}"

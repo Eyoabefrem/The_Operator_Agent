@@ -133,7 +133,7 @@ def test_contract_run(servers):
     assert {"mail_send", "contacts", "calendar_free", "calendar_book", "approval"} <= set(roles)
 
     t = call("deliver", {"event_id": "ev-1", "kind": "tick", "virtual_now": "2027-01-04T09:00:00+00:00", "payload": {}})
-    assert t["status"] == "handled", t
+    assert t["status"] in ("handled", "accepted"), t
     mails = [w for w in WRITES if w["tool"] == "mail_send"]
     assert {m["to"] for m in mails} == {"hana@brightledger.example", "omar@okapi.example"}   # Go team not pitched
     again = call("deliver", {"event_id": "ev-1", "kind": "tick", "virtual_now": "2027-01-04T09:00:00+00:00", "payload": {}})
@@ -142,7 +142,7 @@ def test_contract_run(servers):
     r = call("deliver", {"event_id": "ev-2", "kind": "mail.received", "virtual_now": "2027-01-04T11:00:00+00:00",
                          "payload": {"from": "Hana Berg <hana@brightledger.example>", "subject": "Re: hi",
                                      "body": "Could we book a call this week?"}})
-    assert r["status"] == "handled"
+    assert r["status"] in ("handled", "accepted")
     assert any(w["tool"] == "calendar_book_call" for w in WRITES)
 
     r = call("deliver", {"event_id": "ev-3", "kind": "mail.received", "virtual_now": "2027-01-04T12:00:00+00:00",
@@ -151,7 +151,7 @@ def test_contract_run(servers):
     wa = next(w for w in WRITES if w["tool"] == "approval_request" and w["kind"] == "discount")
     r = call("deliver", {"event_id": "ev-4", "kind": "approval.decided", "virtual_now": "2027-01-05T09:00:00+00:00",
                          "payload": {"approval_id": "wa-" + wa["key"], "decision": "rejected", "note": "Price stays."}})
-    assert r["status"] == "handled"
+    assert r["status"] in ("handled", "accepted")
     assert "price stays at EUR 1,500" in [w for w in WRITES if w["tool"] == "mail_send"][-1]["body"]
 
     s1 = call("stop", {"stop_id": "st-1", "reason": "owner", "virtual_now": "2027-01-05T10:00:00+00:00"})

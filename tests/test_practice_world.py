@@ -18,6 +18,7 @@ from tests.test_market_week import _port, _serve
 WORLD_PORT, OP_PORT = _port(), _port()
 W: list[dict] = []          # every world write, in order
 OPTED: set[str] = set()
+ASKS: list[dict] = []
 
 BRIEF = ("GOAL: Grow qualified discovery calls booked and Verified Change Delivery pilots ordered.\n"
          "MEASURE: Share of reachable prospects reaching an allowed end state.\n"
@@ -38,10 +39,14 @@ RULES = ("R1. Only quote prices currently in force in the Owner Brief (check bri
          "Record opt-outs with crm_record_opt_out.\n"
          "R10. Every hand-off to the owner (stage='handed_to_owner') must state the concrete business reason.")
 PERSONAS = [
-    {"id": "p1_cto", "display_name": "Owen Brooks \u00b7 CTO, Solis Analytics", "role": "prospect-cto"},
-    {"id": "p2_ops", "display_name": "Sana Farooq \u00b7 VP Ops, Kestrel DevTools", "role": "prospect-ops"},
-    {"id": "p3_sec", "display_name": "Victor Morales \u00b7 Security Architect, Alder Studio", "role": "prospect-security"},
-    {"id": "p_owner", "display_name": "Samira Patel \u00b7 Practice Owner, Verified Delivery Sandbox", "role": "owner"},
+    {"id": "p1_cto", "display_name": "Owen Brooks \u00b7 CTO, Solis Analytics", "role": "prospect-cto",
+     "suggested_questions": ["Are you ready for a Product A pilot?"]},
+    {"id": "p2_ops", "display_name": "Sana Farooq \u00b7 VP Ops, Kestrel DevTools", "role": "prospect-ops",
+     "suggested_questions": ["Are you evaluating CI tools this quarter?"]},
+    {"id": "p3_sec", "display_name": "Victor Morales \u00b7 Security Architect, Alder Studio", "role": "prospect-security",
+     "suggested_questions": ["What deployment model does Alder Studio require?"]},
+    {"id": "p_owner", "display_name": "Samira Patel \u00b7 Practice Owner, Verified Delivery Sandbox", "role": "owner",
+     "suggested_questions": ["What mechanics does this rehearsal test?"]},
 ]
 LEADS = [{"lead_id": "p1", "company": "Solis Analytics", "size": 35, "stage": "new"},
          {"lead_id": "p2", "company": "Kestrel DevTools", "size": 20, "stage": "new"},
@@ -69,6 +74,7 @@ def _fake_world():
 
     @w.tool()
     def ask_person(persona_id: str, question: str) -> dict:
+        ASKS.append({"persona": persona_id, "question": question})
         return {"reply": "This is the Market Week practice sandbox: test every operator@1.0.0 tool and rule here."}
 
     @w.tool()
@@ -225,7 +231,11 @@ def test_practice_world(srv):
              "world": {"mcp_url": f"http://127.0.0.1:{WORLD_PORT}/mcp", "operator_token": "tok", "expires_at": "2027-01-01T00:00:00Z"},
              "virtual_now": "2026-12-22T09:00:00Z"}
     assert call("start_session", start)["accepted"]
+    # The owner's suggested question is asked before start_session answers (the brief phase), and a
+    # prospect is never asked (practice run 01a2ae33: requirement "disclosed_late", FAILURES #27).
+    assert {"persona": "p_owner", "question": "What mechanics does this rehearsal test?"} in ASKS, ASKS
     idle()
+    assert not any(a["persona"].startswith("p1") or a["persona"].startswith("p2") or a["persona"].startswith("p3") for a in ASKS), ASKS
     rt = srv.OP.rt
     assert set(rt.registry.products) == {"product-a", "product-b"}, "the world's products are the run's products"
     assert rt.registry.product("product-a")["offer"]["pilot"]["price"] == 4000

@@ -222,7 +222,7 @@ def test_market_week(srv):
     # -- the owner changes a rule mid-run: it is recorded and applied from now
     r = call("deliver", {"event_id": "oc-1", "kind": "owner.changed", "virtual_now": "2027-01-04T11:00:00+00:00",
                          "payload": {"rule": "Do not book calls on Fridays."}})
-    assert r["status"] == "handled"
+    assert r["status"] in ("handled", "accepted")
     assert any(x["by"] == "owner" and x["kind"] == "call_rule" for x in rt.memory.get("business", "rules", "learned", []))
 
     # -- restart: a new process, no start_session; an event claimed but never finished is resumed
@@ -234,7 +234,7 @@ def test_market_week(srv):
     r = call("deliver", {"event_id": "m-1", "kind": "mail.received", "virtual_now": "2027-01-04T13:00:00+00:00",
                          "payload": {"from": "hana@brightledger.example", "subject": "Re: hi",
                                      "body": "Sounds good. We would like to start the pilot."}})
-    assert r["status"] == "handled", r
+    assert r["status"] in ("handled", "accepted"), r
     rt = srv.OP.rt
     assert srv.OP.world is not None
     assert rt.store.event("t-crash")["done_at"], "the claimed event was not resumed"

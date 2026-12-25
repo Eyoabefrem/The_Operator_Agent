@@ -1,0 +1,3 @@
+E       AssertionError: []
+E       assert {'persona': 'p_owner', 'question': 'What mechanics does this rehearsal test?'} in []
+E       AssertionError: run 2 recorded the opt-out in its own world
