@@ -141,10 +141,6 @@ class Operator:
             return prev
         self._raw("start_session", {k: v for k, v in args.items() if k != "world"} |
                   {"world": {k: v for k, v in (args.get("world") or {}).items() if k != "operator_token"}})
-        open_run = self.rt.store.flag("open_run")
-        if open_run and open_run != run_id and not self.rt.store.killed():
-            return self._keep("start", run_id, {"accepted": False, "message": f"run {open_run} is still open"},
-                              args.get("virtual_now", ""))
         world = args.get("world") or {}
         if not world.get("mcp_url") or not world.get("operator_token"):
             return self._keep("start", run_id, {"accepted": False, "message": "world.mcp_url and operator_token are required"},
@@ -153,6 +149,13 @@ class Operator:
         target = run_db(run_id)
         if Path(self.rt.store.path).resolve() != target.resolve():
             # A new run: a fresh store and checkpoints of its own (the last run's stay on disk as its record).
+            # Sim Hours starts a run only once the last one is closed, so a new run_id always takes over:
+            # a run whose stop we never saw is closed here (its writes are refused by its kill switch).
+            # Refusing the new run instead lost practice run 01a2ae1d (FAILURES #24).
+            old = self.rt.store.flag("open_run")
+            if old and old != run_id and not self.rt.store.killed():
+                self.rt.store.set_flag("kill_switch", True, at, f"superseded by run {run_id}")
+                self.rt.store.trace("lead", "run_superseded", {"old": old, "new": run_id}, at, session_id=old)
             self.rt = Runtime(db_path=str(target))
             self.world, self.in_flight = None, {}
         self.rt.store.set_flag("open_run", run_id, at, "contract")

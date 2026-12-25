@@ -1,0 +1,3 @@
+E       AssertionError: a new run takes over from one whose stop we never saw
+E       assert False
+1 failed, 1 passed, 6 warnings in 5.83s

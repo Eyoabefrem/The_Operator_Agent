@@ -1,4 +1,4 @@
-# Restart drill (no model (OA_NO_MODEL=1)), 2026-12-25 16:34 UTC
+# Restart drill (no model (OA_NO_MODEL=1)), 2026-12-25 16:56 UTC
 # real server process, killed with taskkill /F /T mid-call, restarted on the same data folder;
 # the interrupted call retried once with the same key, as Sim Hours does (scripts/drill.py)
 baseline                   PASS  | events 28, mails 4, orders {'pilot-p-ct-1': 1}, asks 19, recovered 0

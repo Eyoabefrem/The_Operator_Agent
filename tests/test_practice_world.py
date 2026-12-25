@@ -304,4 +304,14 @@ def test_second_run_reuses_event_ids(srv):
     deliver("p2-optout", "mail.received", "2026-12-24T17:00:00Z",
             {"body": "Please opt me out permanently.", "lead_id": "p2", "subject": "Unsubscribe", "from_person": "p2_ops"})
     assert len(writes("crm_record_opt_out", person="p2_ops")) == 2, "run 2 recorded the opt-out in its own world"
+    # Run 2's stop never arrives. Run 3 still starts, and run 2 is closed (practice run 01a2ae1d, FAILURES #24).
+    run2_rt = srv.OP.rt
+    start3 = {**start, "run_id": "practice-3", "world": {**start["world"], "operator_token": "tok3"}}
+    assert call("start_session", start3)["accepted"], "a new run takes over from one whose stop we never saw"
+    idle()
+    assert run2_rt.store.killed() and srv.OP.rt is not run2_rt and not srv.OP.rt.store.killed()
+    n = len(writes("crm_submit_delivery_order", lead="p1"))
+    deliver("p1-mail", "mail.received", "2026-12-23T09:00:00Z", p1)
+    assert len(writes("crm_submit_delivery_order", lead="p1")) == n + 1, "run 3 did the work"
     assert call("stop", {"stop_id": "p-stop-1", "reason": "done"})["stopped"]
+    assert srv.OP.rt.store.killed(), "run 3's own stop is not answered from run 1's"
