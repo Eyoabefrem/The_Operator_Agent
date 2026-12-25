@@ -41,6 +41,8 @@ def render(template: dict, *, product: dict, owner: dict, person: dict, company:
         "first_name": person.get("first_name") or person.get("name", "").split(" ")[0] or "there",
         "company": company.get("name", ""),
         "currency": offer["currency"],
+        "product_name": product.get("name", ""),
+        "product_outcome": str((product.get("delivers") or {}).get("outcome", "")).rstrip("."),
         "unit_price": money(offer["unit_price"]),
         "pilot_price": money(pilot["price"]) if pilot else "",
         "pilot_units": str(pilot.get("units", "")),

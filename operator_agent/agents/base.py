@@ -32,6 +32,7 @@ class Ctx:
     at: str
     channels: dict = field(default_factory=dict)      # product delivery channels, by kind
     notes: list = field(default_factory=list)          # what this step did, returned to the caller
+    ask: Any = None                                    # ask(persona_id, question) -> answer | None: the owner's people
 
     def trace(self, agent: str, step: str, data: Any) -> int:
         return self.store.trace(agent, step, data, self.at, session_id=self.session_id,

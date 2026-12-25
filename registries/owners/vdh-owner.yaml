@@ -1,6 +1,6 @@
 # Owner entry. RULES.md is generated from the rules below (python -m operator_agent.docs).
 id: vdh-owner
-version: 1
+version: 2
 display_name: The owner (the developer who built the harness)
 business_name: Verified Delivery
 contact: approvals queue (test mode; no real email)
@@ -48,7 +48,11 @@ rules:
     since: "2026-12-21"
     enforced_by: operator_agent/policy.py (wait_for_owner)
   - id: R5
-    text: A pilot order waits for the owner's approval and is placed only through the delivery channel named in the product entry.
+    text: >-
+      A pilot order at any price other than the current list price, or with a discount, waits for the owner's approval.
+      A pilot at the current list price that the prospect asked for in writing is placed and the owner is told
+      (act_and_tell), after the owner's operations person, if the brief names one, has been asked about the start week.
+      Orders go only through the delivery channel named in the product entry.
     owner: vdh-owner
     scope: business
     since: "2026-12-21"
@@ -115,3 +119,4 @@ rules:
     enforced_by: operator_agent/policy.py (template check)
 lineage:
   - {version: 1, by: owner, at: "2026-12-24", why: "first owner entry for the final build"}
+  - {version: 2, by: owner, at: "2026-12-25", why: "R5: the practice market showed a prospect asking in writing for a pilot at the listed price; holding every such order for approval left it unplaced. Only an off-list price or a discount waits now."}

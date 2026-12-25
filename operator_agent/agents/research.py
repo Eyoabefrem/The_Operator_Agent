@@ -40,6 +40,15 @@ def score(c: Ctx, pid: str) -> dict:
     stack = str(company.get("stack", "") or "")
     out = {}
     for prod in c.registry.live_products():
+        if prod.get("source") == "world":
+            # The world's CRM lists the target accounts: each is a fit for the world's products unless
+            # what we know about them asks for something the evidence catalogue says we do not offer.
+            from ..world_business import unsupported_asks
+            bad = unsupported_asks(text, [prod])
+            out[prod["id"]] = {"score": -9 if bad else 2 + (1 if (prod["offer"].get("pilot")) else 0),
+                               "fit": not bad, "why": [f"needs {', '.join(bad)} (not offered)"] if bad
+                               else ["a target account in the world's CRM"]}
+            continue
         s, why = 0, []
         if stack:
             if PYTHON.search(stack):

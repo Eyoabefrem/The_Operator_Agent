@@ -74,11 +74,13 @@ class Runtime:
         self.checkpointer = SqliteSaver(self._cp_conn)
         self.graph = self._build()
         self._run_lock = threading.RLock()     # one event at a time: no two graphs race on one prospect
+        self.ask_team = None                   # set by the front door when the world has ask_person
 
     # -- registry changes made by the owner during a run ---------------------------------------
     def _apply_overrides(self) -> None:
         for ch in self.store.flag("product_changes", []):
-            self._apply_change(ch, record=False)
+            if ch.get("product_id") in self.registry.products:     # a world product is applied once the world is read
+                self._apply_change(ch, record=False)
 
     def _apply_change(self, ch: dict, record: bool = True) -> dict:
         prod = copy.deepcopy(self.registry.product(ch["product_id"]))
@@ -105,7 +107,7 @@ class Runtime:
     def ctx(self, event: dict) -> Ctx:
         return Ctx(self.registry, self.store, self.memory, self.policy, self.outbox, self.models, self.mailer,
                    session_id=event.get("session_id") or self.store.flag("session_id", "local"),
-                   event_id=event.get("id"), at=event["at"], channels=self.channels)
+                   event_id=event.get("id"), at=event["at"], channels=self.channels, ask=self.ask_team)
 
     def _build(self):
         g = StateGraph(State)

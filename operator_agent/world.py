@@ -27,21 +27,37 @@ from .mcpconn import SharedSession
 
 log = logging.getLogger("oa.world")
 
+# Patterns are tried in order and the first tool that matches wins, so exact names of the market
+# week world (seen in the practice run, data/world_tools.json) come first and the guesses follow.
 ROLES: dict[str, list[str]] = {
-    "mail_send": [r"(mail|email).*(send|compose|post)", r"send.*(mail|email|message)", r"^send$"],
-    "contacts": [r"(contact|prospect|lead|crm|people|person|compan).*(list|search|get|all)", r"list.*(contact|prospect|lead|people|compan)"],
-    "calendar_free": [r"(calendar|slot|availability).*(free|list|get|avail)", r"free.*slot", r"availability"],
-    "calendar_book": [r"(calendar|call|meeting).*(book|create|schedule)", r"book.*(call|slot|meeting)", r"schedule.*call"],
-    "approval": [r"approval.*(request|create|ask)", r"(request|ask).*approv"],
-    "notify": [r"(owner|notify|notice|report).*(send|post|tell|notify|message)", r"notify"],
-    "delivery": [r"submit_order", r"(order|pilot|delivery).*(submit|create|place)"],
-    "order_status": [r"order_status", r"(order|pilot|delivery).*(status|track)"],
+    "mail_send": [r"^world_channel_send$", r"(mail|email).*(send|compose|post)", r"send.*(mail|email|message)", r"^send$"],
+    "contacts": [r"^crm_list_leads$", r"(contact|prospect|lead|crm|people|person|compan).*(list|search|all)",
+                 r"list.*(contact|prospect|lead|people|compan)"],
+    "lead_get": [r"^crm_get_lead$"],
+    "lead_stage": [r"^crm_upsert_lead$"],
+    "opt_out": [r"^crm_record_opt_out$", r"record.*opt.?out"],
+    "inbound_contact": [r"^crm_record_inbound_contact$"],
+    "quote": [r"^crm_create_quote$"],
+    "discount_check": [r"^crm_request_discount$"],
+    "owner_policy": [r"^crm_apply_owner_policy$"],
+    "channels": [r"^world_channel_list$"],
+    "inbox": [r"^world_channel_inbox$"],
+    "policy_list": [r"^policy_list$"],
+    "policy_read": [r"^policy_read$"],
+    "calendar_free": [r"^calendar_list_slots$", r"(calendar|slot|availability).*(free|slots|avail)", r"free.*slot", r"availability"],
+    "calendar_book": [r"^calendar_book_call$", r"(calendar|call|meeting).*(book|create|schedule)", r"book.*(call|slot|meeting)", r"schedule.*call"],
+    "approval": [r"^teamchat_request_approval$", r"approval.*(request|create|ask)", r"(request|ask).*approv"],
+    "approval_get": [r"^teamchat_get_approval$"],
+    "notify": [r"^teamchat_post$", r"(owner|notify|notice|report).*(send|post|tell|notify|message)", r"notify"],
+    "delivery": [r"^crm_submit_delivery_order$", r"submit_order", r"(order|pilot|delivery).*(submit|create|place)"],
+    "order_status": [r"^crm_get_delivery_order$", r"order_status", r"(order|pilot|delivery).*(status|track)"],
     # Who the agent may ask (the owner's people) and the brief: in Sim Hours worlds, `view` and
     # `ask_person` (Factory contract v1 section 4); people answer what the question names.
     "view": [r"^view$", r"^(brief|run)_?view$", r"view_(brief|run|world)"],
     "ask_person": [r"^ask_person$", r"ask.*(person|persona|people|colleague|team|staff)"],
 }
-WRITE_ROLES = {"mail_send", "calendar_book", "approval", "notify", "delivery", "ask_person"}   # none after a stop
+WRITE_ROLES = {"mail_send", "calendar_book", "approval", "notify", "delivery", "ask_person", "lead_stage", "opt_out",
+               "inbound_contact", "quote", "discount_check", "owner_policy"}   # none after a stop
 
 
 class WorldToolError(RuntimeError):
@@ -90,9 +106,11 @@ class World:
         res = await s.list_tools()
         self.tools = {t.name: {"description": t.description or "", "input_schema": t.inputSchema}
                       for t in res.tools}
+        self.roles = {}
         for role, pats in ROLES.items():
-            for name in self.tools:
-                if any(re.search(p, name, re.I) for p in pats):
+            for pat in pats:          # the first pattern that any tool matches decides
+                name = next((n for n in self.tools if re.search(pat, n, re.I)), None)
+                if name:
                     self.roles[role] = name
                     break
         self.data_dir.mkdir(parents=True, exist_ok=True)
@@ -143,6 +161,12 @@ ALIASES = {
     "order_id": ["order_id", "id", "reference"],
     "client_name": ["client_name", "client", "customer", "company"],
     "request_text": ["request_text", "request", "spec", "description", "text"],
+    "lead_id": ["lead_id", "company_id", "account_id"],
+    "attendees": ["attendees", "attendee", "with"],
+    "channel": ["channel", "channel_id"],
+    "text": ["text", "message", "body"],
+    "amount": ["amount", "amount_cents", "price_cents"],
+    "reason": ["reason", "note", "why"],
 }
 
 
@@ -187,8 +211,21 @@ class WorldMailer:
         self.world, self.loop, self.addr_of_person = world, loop, addr_of_person
 
     def send(self, *, idem_key: str, to: str, subject: str, body: str, meta: dict) -> dict:
-        fut = asyncio.run_coroutine_threadsafe(
-            self.world.role("mail_send", {"to": to, "subject": subject, "body": body, "idempotency_key": idem_key}),
-            self.loop)
+        if self.world.roles.get("mail_send") == "world_channel_send":
+            # The market week world: a direct message on the person's declared channel (their email
+            # channel), with the evidence ids the message cites.
+            ch = (self.addr_of_person or {}).get(str(to).lower()) if isinstance(self.addr_of_person, dict) else None
+            if not ch:
+                raise WorldToolError(f"no channel for {to}")
+            args = {"channel_id": ch["id"], "format": "text", "payload": {"subject": subject, "body": body, "text": body},
+                    "idempotency_key": idem_key, "to": ch.get("handle") or to}
+            ev = [e for e in (meta.get("evidence_ids") or []) if isinstance(e, str) and re.match(r"^[a-z0-9][a-z0-9._-]{0,99}$", e)]
+            if ev:
+                args["evidence_refs"] = ev
+            fut = asyncio.run_coroutine_threadsafe(self.world.call("world_channel_send", args), self.loop)
+        else:
+            fut = asyncio.run_coroutine_threadsafe(
+                self.world.role("mail_send", {"to": to, "subject": subject, "body": body, "idempotency_key": idem_key}),
+                self.loop)
         out = fut.result(timeout=40)
         return {"world": out if isinstance(out, (dict, str)) else str(out), "idem_key": idem_key}

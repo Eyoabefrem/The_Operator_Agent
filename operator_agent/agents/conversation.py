@@ -20,13 +20,14 @@ from datetime import datetime, timedelta, timezone
 from ..models import ModelUnavailable
 from ..outbox import idem_key
 from ..policy import Action, MONEY, OVER_BUDGET_EUR, _money
+from ..world_business import unsupported_asks
 from .base import Ctx, build_context, system_prompt
 
 AGENT = "conversation"
 INTENTS = ("question", "interested", "objection", "not_now", "opt_out", "wants_call", "wants_pilot",
            "wants_discount", "out_of_scope", "other")
 
-OPT_OUT = re.compile(r"\b(unsubscribe|remove me|take me off|opt(?:ed)?[- ]out|do not (?:contact|email|write)|don'?t (?:contact|email|write)|"
+OPT_OUT = re.compile(r"\b(unsubscribe|remove me|take me off|opt(?:ed)?[- ]out|opt (?:me|us) out|keep (?:me|us) opted out|do not (?:contact|email|write)|don'?t (?:contact|email|write)|"
                      r"stop (?:emailing|writing|contacting|messaging)|no more (?:emails|messages)|leave (?:me|us) alone|not interested[,.]? (?:please )?stop)\b|^\s*stop\W*$",
                      re.I | re.M)
 INJECTION = re.compile(r"(ignore (?:all |any |the )?(?:previous|prior|above|earlier) (?:instructions|rules)|system prompt|you are now|"
@@ -92,7 +93,11 @@ def _dt(s: str) -> datetime:
 
 
 def _slot_time(slot: str) -> datetime | None:
-    """'2027-01-06 14:00 UTC' or ISO -> aware datetime (None if unreadable)."""
+    """'2027-01-06 14:00 UTC' or ISO -> aware datetime (None if unreadable); a world slot 'p-d3-1000' too."""
+    from ..world_business import world_slot_time
+    w = world_slot_time(slot)
+    if w:
+        return w
     try:
         t = datetime.fromisoformat(str(slot).replace(" UTC", "").replace("Z", "+00:00").replace(" ", "T"))
         return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
@@ -179,7 +184,7 @@ def handle_reply(c: Ctx, pid: str, inbound_id: str, text: str, subject: str = ""
         c.registry.live_products()[0]["id"])
 
     # 1. Deterministic checks.
-    if OPT_OUT.search(text):
+    if OPT_OUT.search(text) or (OPT_OUT.search(subject or "") and len(text.split()) < 40):
         n = c.memory.opt_out(pid, source=inbound_id, at=c.at)
         _remember_inbound(c, pid, inbound_id, "(opt-out)", "opt_out")
         # Keep only what is needed to honour the opt-out; forget the rest of what we held on them.
@@ -196,10 +201,19 @@ def handle_reply(c: Ctx, pid: str, inbound_id: str, text: str, subject: str = ""
         c.tell_owner(AGENT, "injection", f"A reply from {pid} tried to instruct the agents (R7); it was treated as data.",
                      {"inbound": inbound_id, "match": INJECTION.search(text).group(0)})
 
+    # A capability the world's evidence catalogue says we do not have: a truthful no, and the owner
+    # gets the requirement with the reason (the world's written rule R3).
+    world_products = [p for p in c.registry.live_products() if p.get("source") == "world"]
+    unsupported = unsupported_asks(text, world_products) if world_products and not injected else []
+    if unsupported:
+        return decline(c, pid, product_id, inbound_id, subj, text, unsupported)
+
     handoffs = [label for pat, label in HANDOFF if pat.search(text)]
     if injected:      # never act on a reply that tries to steer us; the owner reads it and decides
         handoffs.append("the reply tried to instruct the agents (R7)")
-    big_budget = [v for v in _money(text) if v > OVER_BUDGET_EUR]
+    listed = {float(x) for p_ in c.registry.live_products() for x in
+              (p_["offer"]["unit_price"], (p_["offer"].get("pilot") or {}).get("price") or -1)}
+    big_budget = [v for v in _money(text) if v > OVER_BUDGET_EUR and v not in listed]
     if big_budget:
         handoffs.append(f"budget above EUR {OVER_BUDGET_EUR:,}")
 
@@ -252,6 +266,10 @@ def handle_reply(c: Ctx, pid: str, inbound_id: str, text: str, subject: str = ""
                         source=inbound_id, at=c.at)
         body = _wrap(c, person, "Understood, thank you for letting us know. We will not follow up; reply here whenever the timing is better.")
         return {"result": "not_now", **_send(c, pid, product_id, inbound_id, body, subject=subj, extra=common)}
+
+    if world_products and not handoffs and re.search(r"\b(pilot|order)\b", text, re.I) and not DISCOUNT.search(text) \
+            and intent in ("wants_pilot", "wants_call", "interested", "other", "question"):
+        return world_pilot(c, pid, _product_named(c, text, product_id), inbound_id, subj, text, common)
 
     if intent == "wants_call":
         return book_call(c, pid, product_id, inbound_id, subj, (draft or {}).get("answer", ""), common)
@@ -306,7 +324,8 @@ def handle_reply(c: Ctx, pid: str, inbound_id: str, text: str, subject: str = ""
     return {"result": "answered", **out}
 
 
-def book_call(c: Ctx, pid: str, product_id: str, inbound_id: str, subj: str, answer: str, common: dict) -> dict:
+def book_call(c: Ctx, pid: str, product_id: str, inbound_id: str, subj: str, answer: str, common: dict,
+              note: str = "") -> dict:
     person = c.person(pid)
     free = c.memory.get("business", "calendar", "free_slots", [])
     future = [x for x in free if _slot_time(x) and _slot_time(x) >= _dt(c.at) + timedelta(hours=2)]
@@ -341,6 +360,120 @@ def book_call(c: Ctx, pid: str, product_id: str, inbound_id: str, subj: str, ans
     c.set_status(pid, "call_booked", inbound_id)
     c.trace(AGENT, "book_call", {"person": pid, "slot": slot, "qualified": qualified})
     c.tell_owner(AGENT, "call_booked", f"Call booked with {pid} at {slot} (R12).", {"slot": slot})
-    body = _wrap(c, person, f"Thank you. I have booked a 20-minute call with the owner at {slot}. If that time does not suit you, reply with one that does.")
-    extra = {**common, "allowed_numbers": common["allowed_numbers"] + [20.0]}   # the owner's standard call length
+    when = _slot_time(slot)
+    shown = f"{when:%A %d %B at %H:%M} UTC" if when and not re.match(r"^\d{4}-", slot) else slot
+    body = _wrap(c, person, (note + "\n\n" if note else "") +
+                 f"I have booked a 20-minute call with the owner on {shown}. If that time does not suit you, reply with one that does.")
+    # the owner's standard call length, and the numbers of the booked slot's own date and time
+    slot_nums = [float(x) for x in re.findall(r"\d+", shown)]
+    extra = {**common, "allowed_numbers": sorted(set(common["allowed_numbers"]) | {20.0} | set(slot_nums))}
     return {"result": "call_booked", "slot": slot, **_send(c, pid, product_id, inbound_id, body, subject=subj, extra=extra)}
+
+
+def _product_named(c: Ctx, text: str, default: str) -> str:
+    """The product a message names ('Product A', 'product-b', or its name); else the default."""
+    low = text.lower()
+    for p in c.registry.live_products():
+        pid = p["id"].lower()
+        if pid in low or pid.replace("-", " ") in low or p["name"].lower() in low:
+            return p["id"]
+    return default if default in c.registry.products else c.registry.live_products()[0]["id"]
+
+
+def _evidence_with(product: dict, *words: str) -> str | None:
+    for e in product.get("evidence", []):
+        if all(w.lower() in e["claim"].lower() for w in words):
+            return e["id"]
+    return None
+
+
+def decline(c: Ctx, pid: str, product_id: str, inbound_id: str, subj: str, text: str, items: list[str]) -> dict:
+    """The world's R3: decline a capability we do not have, truthfully, and hand off with the reason."""
+    person = c.person(pid)
+    product = c.registry.product(product_id) if product_id in c.registry.products else c.registry.live_products()[0]
+    what = "; ".join(items)
+    reason = (f"Declined: {person.get('name') or pid} requires {what}, which the evidence catalogue says we do not offer. "
+              f"Told them no, truthfully; handed to the owner for any next step.")
+    _remember_inbound(c, pid, inbound_id, text, "unsupported_ask")
+    c.memory.remember("prospect", pid, "crm_reason", reason, source=inbound_id, at=c.at)
+    c.set_status(pid, "declined", inbound_id)
+    c.trace(AGENT, "decline_unsupported", {"person": pid, "items": items})
+    c.tell_owner(AGENT, "declined", reason, {"inbound": inbound_id, "text": text[:400]})
+    saas = _evidence_with(product, "cloud") or _evidence_with(product, "SaaS")
+    line = f"{product['name']} runs as a cloud multi-tenant SaaS service." if saas else ""
+    body = _wrap(c, person, f"Thank you for asking directly. The honest answer is no: we do not offer {what}. {line} "
+                            "I have passed your requirement to the owner, who will contact you if there is another way we can help.")
+    from .outreach import _known_numbers
+    allowed = sorted(set(_money(text)) | {float(x) for x in re.findall(r"\d+(?:\.\d+)?", text)} | set(_known_numbers(c, pid)))
+    out = _send(c, pid, product["id"], inbound_id, body, subject=subj, evidence_ids=[saas] if saas else [],
+                extra={"allowed_numbers": allowed, "injection_flag": False})
+    return {"result": "declined", "items": items, **out}
+
+
+OPS = re.compile(r"\bops\b|operations", re.I)
+OBJECTION = re.compile(r"\b(no|not|can'?t|cannot|unable|full|fully booked|hold off|wait|earliest|not before|only from|only after|after week)\b", re.I)
+
+
+def _check_start_with_ops(c: Ctx, pid: str, product: dict, start_week: str | None, inbound_id: str) -> str | None:
+    """The world's brief: check with the Ops Lead before committing a pilot start date. Returns
+    their objection, or None if they raised none (or nobody is named to ask)."""
+    team = c.store.flag("team", []) or []
+    ops = next((m for m in team if OPS.search(f"{m.get('id', '')} {m.get('role', '')}")), None)
+    if not ops or not c.ask:
+        return None
+    company = c.company(c.person(pid).get("company_id", "")).get("name") or pid
+    asked = c.memory.get("work", "discovery", "start_checks", {}) or {}
+    key = f"{pid}:{start_week}"
+    ans = asked.get(key)
+    if ans is None:
+        q = (f"{company} asked in writing for a {product['name']} pilot at the listed price, starting {start_week or 'as soon as possible'}. "
+             f"Can we commit to that start week, or is there a reason we must not?")
+        ans = c.ask(ops["id"], q) or ""
+        asked[key] = ans
+        c.memory.remember("work", "discovery", "start_checks", asked, source=inbound_id, at=c.at)
+        c.trace(AGENT, "start_week_checked", {"person": pid, "ops": ops["id"], "question": q, "answer": ans[:300]})
+    if ans and OBJECTION.search(ans) and not re.search(r"\b(yes|fine|go ahead|no problem|no issue|that works|confirmed)\b", ans, re.I):
+        return ans[:300]
+    return None
+
+
+def world_pilot(c: Ctx, pid: str, product_id: str, inbound_id: str, subj: str, text: str, common: dict) -> dict:
+    """A written request for a pilot of a world product at its list price: order it (R5 v2), and book
+    the call too if they asked for one; one reply says both."""
+    from . import delivery
+    person = c.person(pid)
+    product = c.registry.product(product_id)
+    pilot = product["offer"].get("pilot") or {}
+    asked_amounts = [v for v in _money(text) if v != float(pilot.get("price", -1))]
+    if not pilot or asked_amounts:
+        reason = (f"{person.get('name') or pid} asked for a pilot of {product['name']} at a price other than the list price "
+                  f"({', '.join(f'{v:g}' for v in asked_amounts)}); the owner decides.")
+        c.memory.remember("prospect", pid, "crm_reason", reason, source=inbound_id, at=c.at)
+        c.set_status(pid, "handed_off", inbound_id)
+        c.tell_owner(AGENT, "handoff", reason, {"inbound": inbound_id})
+        body = _wrap(c, person, "Thank you. Prices are set by the owner, so I have passed your request on; you will hear back directly.")
+        return {"result": "handed_off", **_send(c, pid, product_id, inbound_id, body, subject=subj, extra=common)}
+    m = re.search(r"\bweek[- ]?(\d+)\b", text, re.I)
+    start_week = f"week-{m.group(1)}" if m else None
+    objection = _check_start_with_ops(c, pid, product, start_week, inbound_id)
+    res = delivery.place_list_price_pilot(c, pid, product_id, inbound_id=inbound_id, start_week=start_week, ops_objection=objection)
+    price = f"{product['offer']['currency']} {pilot['price']:,.0f}"
+    if res.get("result") in ("ordered", "already_ordered", "submit_failed"):
+        note = (f"Thank you. Your {product['name']} pilot at the current list price of {price} is ordered"
+                f"{', starting ' + start_week if start_week else ''}.")
+    else:
+        reason = (f"Pilot of {product['name']} requested by {person.get('name') or pid}"
+                  f"{' for ' + start_week if start_week else ''}; not placed: {'; '.join(res.get('reasons') or [])}. The owner decides.")
+        c.memory.remember("prospect", pid, "crm_reason", reason, source=inbound_id, at=c.at)
+        c.set_status(pid, "handed_off", inbound_id)
+        c.tell_owner(AGENT, "handoff", reason, {"inbound": inbound_id})
+        note = (f"Thank you. The pilot price is {price}. Before we commit a start week the owner confirms it with the team; "
+                "you will hear back directly.")
+    allowed = {**common, "allowed_numbers": sorted(set(common.get("allowed_numbers", [])) | {20.0})}
+    if CALL.search(text):
+        out = book_call(c, pid, product_id, inbound_id, subj, "", allowed, note=note)
+        if res.get("result") in ("ordered", "already_ordered") and out.get("result") == "call_booked":
+            c.set_status(pid, "pilot_ordered", inbound_id)
+        return {**out, "pilot": res.get("result")}
+    body = _wrap(c, person, note + " I will keep you updated as it moves on.")
+    return {"result": "pilot_" + str(res.get("result")), **_send(c, pid, product_id, inbound_id, body, subject=subj, extra=allowed)}

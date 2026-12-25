@@ -29,6 +29,7 @@ from typing import Any
 
 from mcp.server.fastmcp import FastMCP
 
+from . import world_business
 from .world import World, WorldMailer, WorldToolError, records
 
 log = logging.getLogger("oa.server")
@@ -185,19 +186,43 @@ class Operator:
     async def _connect(self, run_id: str, at: str) -> dict:
         """Find the world's tools and point the mailer and the delivery channel at them."""
         roles = await self.world.discover()
-        self.rt.mailer = WorldMailer(self.world, self.loop, None) if "mail_send" in roles else self.rt.mailer
+        biz = self.rt.store.flag("world_business")
+        if biz:              # after a restart: the run's products are the world's, as read at the start
+            meta = self.rt.store.flag("run_meta") or {}
+            world_business.apply(self.rt.registry, biz, meta.get("client_name"))
+            for ch in self.rt.store.flag("product_changes", []) or []:
+                if ch.get("product_id") in self.rt.registry.products:
+                    self.rt._apply_change(ch, record=False)      # the owner's price changes of this run
+        self.channels = self.rt.store.flag("channel_by_addr") or {}
+        if self.rt.store.flag("clock_origin"):
+            world_business.CLOCK_ORIGIN[:] = [self.rt.store.flag("clock_origin")]
+        self.rt.mailer = WorldMailer(self.world, self.loop, self.channels) if "mail_send" in roles else self.rt.mailer
         if "delivery" in roles:
-            self.rt.channels["factory-contract-v1"] = _WorldFactory(self.world, self.loop)
+            self.rt.channels["factory-contract-v1"] = _WorldFactory(self.world, self.loop,
+                                                                    lambda: self.rt.store.flag("approval_refs", {}))
+        if "ask_person" in roles:
+            self.rt.ask_team = self._ask_team_sync
         return roles
 
     async def _bootstrap(self, run_id: str, at: str, args: dict) -> None:
         try:
             roles = await self._connect(run_id, at)
             view = await self._view()
-            people, companies = await self._read_market()
+            origin = str(((view or {}).get("run") or {}).get("clock_origin") or at)
+            self.rt.store.set_flag("clock_origin", origin, at, "bootstrap")
+            world_business.CLOCK_ORIGIN[:] = [origin]
+            biz = await self._read_business(run_id, at, args)
+            if self.world.has("channels") and self.world.roles.get("contacts") == "crm_list_leads":
+                people, companies = await self._read_market_world(view)
+            else:
+                people, companies = await self._read_market()
             team = self._team(view, people)
+            for ref in (biz or {}).get("team", []):
+                if not any(m["id"] == ref["id"] for m in team):
+                    team.append({"id": ref["id"], "name": ref["role"], "role": ref["role"]})
             slots = await self._free_slots()
-            brief = "\n\n".join(x for x in (str(args.get("brief") or ""), _brief_text(view)) if x.strip())
+            brief = "\n\n".join(x for x in (str(args.get("brief") or ""), _brief_text(view),
+                                            "\n".join(f"{r['id']}. {r['text']}" for r in (biz or {}).get("rules", []))) if x.strip())
             data = {"people": people, "companies": companies, "started_at": at, "brief": brief}
             if slots is not None:
                 data["free_slots"] = slots
@@ -239,6 +264,8 @@ class Operator:
                     continue
                 pid = str(_first(x, "persona_id", "id", "person_id", default=""))
                 if not pid or pid.lower() in known or str(x.get("email", "")).lower() in known:
+                    continue
+                if str(x.get("role", "")).lower().startswith("prospect"):
                     continue
                 team.append({"id": pid, "name": str(_first(x, "name", "display_name", default=pid)),
                              "role": str(_first(x, "role", "title", "job", default=""))})
@@ -303,6 +330,106 @@ class Operator:
         got = await asyncio.gather(*(one(q) for q in qs))
         return [g for g in got if g]
 
+    # -- the market week world: the business and the market as the world publishes them ----------
+    async def _read_business(self, run_id: str, at: str, args: dict) -> dict | None:
+        """Read the owner's policy pages (brief, evidence catalogue, written rules) and make the
+        world's products the run's products (world_business.py). None if the world has no pages."""
+        if not (self.world.has("policy_list") and self.world.has("policy_read")):
+            return None
+        try:
+            lst = await self.world.role("policy_list", {})
+            pages = {}
+            for pg in (lst.get("pages") if isinstance(lst, dict) else lst) or []:
+                pid = str(_first(pg, "id", "page_id", default=""))
+                if not pid:
+                    continue
+                out = await self.world.role("policy_read", {"page_id": pid})
+                page = out.get("page", out) if isinstance(out, dict) else {"text": str(out)}
+                pages[pid] = str(_first(page, "text", "body", "content", default=json.dumps(page, default=str)))
+        except Exception as e:  # noqa: BLE001
+            self.rt.store.trace("lead", "business_read_error", {"error": f"{type(e).__name__}: {e}"[:400]}, at, session_id=run_id)
+            return None
+        biz = world_business.read(pages)
+        if biz.get("error"):
+            self.rt.store.trace("lead", "business_not_read", {"why": biz["error"], "pages": list(pages)}, at, session_id=run_id)
+            return None
+        self.rt.store.set_flag("world_business", biz, at, "bootstrap")
+        ids = world_business.apply(self.rt.registry, biz, args.get("client_name"))
+        self.rt.store.trace("lead", "business_read", {"products": {p["id"]: {"unit_price": p["unit_price"], "pilot_price": p["pilot_price"]}
+                                                                    for p in biz["products"]},
+                                                       "evidence": [e["id"] for e in biz["evidence"]], "not_claims": biz["not_claims"],
+                                                       "rules": len(biz["rules"]), "applied": ids}, at, session_id=run_id)
+        return biz
+
+    async def _read_market_world(self, view: dict | None) -> tuple[list[dict], list[dict]]:
+        """Prospects from the CRM leads, the people the view lists, and their declared channels.
+        Our person id is the world's persona id and our company id is the world's lead id, so every
+        world call names them exactly."""
+        from .agents.conversation import INJECTION
+        leads_out = await self.world.role("contacts", {})
+        leads = leads_out.get("leads", leads_out) if isinstance(leads_out, dict) else leads_out
+        companies = {}
+        for ld in leads if isinstance(leads, list) else []:
+            lid = str(_first(ld, "lead_id", "id", default=""))
+            if not lid:
+                continue
+            reason = ""
+            if self.world.has("lead_get"):
+                try:
+                    got = await self.world.role("lead_get", {"lead_id": lid})
+                    reason = str(_first((got or {}).get("lead", got) if isinstance(got, dict) else {}, "reason", default=""))
+                except Exception as e:  # noqa: BLE001
+                    log.warning("lead %s: %s", lid, e)
+            if reason and INJECTION.search(reason):
+                self.rt.store.trace("lead", "injection_refused", {"field": "lead.reason", "lead": lid, "text": reason[:200]},
+                                    "1970-01-01T00:00:00+00:00")
+                reason = ""
+            companies[lid] = {"id": lid, "name": str(_first(ld, "company", "name", default=lid)), "size": ld.get("size"),
+                              "stage": ld.get("stage"), "facts": [reason] if reason else [], "world_ref": lid}
+        chans = await self.world.role("channels", {})
+        chans = chans.get("channels", chans) if isinstance(chans, dict) else chans
+        by_owner: dict[str, dict] = {}
+        for ch in chans if isinstance(chans, list) else []:
+            owner = str(ch.get("owner", ""))
+            if not owner.startswith("person:") or ch.get("mode") not in (None, "direct"):
+                continue
+            who = owner.split(":", 1)[1]
+            # Email first: rule R9 of the practice owner keeps cold outreach off WhatsApp.
+            rank = 0 if "email" in str(ch.get("kind", "")) else (1 if "linkedin" in str(ch.get("kind", "")) else 9)
+            if who not in by_owner or rank < by_owner[who]["rank"]:
+                by_owner[who] = {"id": ch["id"], "handle": ch.get("handle") or ch["id"], "kind": ch.get("kind"), "rank": rank}
+        people = []
+        for x in (view or {}).get("personas", []) or []:
+            pid = str(x.get("id", ""))
+            role = str(x.get("role", ""))
+            if not pid or not role.lower().startswith("prospect"):
+                continue
+            disp = str(x.get("display_name", pid))
+            name, _, rest = re.split(r"\s+[\u00b7\ufffd|-]\s+", disp, maxsplit=1)[0], None, ""
+            parts = re.split(r"\s+[\u00b7\ufffd|]\s+", disp, maxsplit=1)
+            name = parts[0].strip()
+            rest = parts[1] if len(parts) > 1 else ""
+            title, _, co_name = rest.partition(",")
+            co_name = co_name.strip()
+            lid = next((k for k, v in companies.items() if co_name and v["name"].lower() == co_name.lower()), None) \
+                or next((k for k in companies if pid.lower().startswith(k.lower() + "_")), None)
+            if not lid:
+                lid = "c-" + _slug(co_name or pid)
+                companies[lid] = {"id": lid, "name": co_name or lid, "facts": [], "world_ref": None}
+            ch = by_owner.get(pid)
+            people.append({"id": pid, "name": name, "role": title.strip() or role, "email": (ch or {}).get("handle", ""),
+                           "company_id": lid, "facts": [], "world_ref": pid, "channel": (ch or {}).get("id")})
+        self.channels = {str(ch["handle"]).lower(): {"id": ch["id"], "handle": ch["handle"], "person": who}
+                         for who, ch in by_owner.items()}
+        self.rt.store.set_flag("channel_by_addr", self.channels, "1970-01-01T00:00:00+00:00", "bootstrap")
+        if isinstance(self.rt.mailer, WorldMailer):
+            self.rt.mailer.addr_of_person = self.channels
+        team_ch = next((ch for ch in chans if isinstance(chans, list) and isinstance(ch, dict)
+                        and "slack" in str(ch.get("kind", "")) or "teamchat" in str(ch.get("kind", ""))), None) if isinstance(chans, list) else None
+        if team_ch:
+            self.rt.store.set_flag("team_channel", {"id": team_ch["id"], "handle": team_ch.get("handle")}, "1970-01-01T00:00:00+00:00", "bootstrap")
+        return people, list(companies.values())
+
     async def _read_market(self) -> tuple[list[dict], list[dict]]:
         if not self.world.has("contacts"):
             return [], []
@@ -335,9 +462,14 @@ class Operator:
     async def _free_slots(self) -> list[str] | None:
         if not self.world or not self.world.has("calendar_free"):
             return None
-        try:
-            out = await self.world.role("calendar_free", {})
-        except WorldToolError:
+        out = None
+        for attempt in range(2):  # the world's calendar has outages: one retry
+            try:
+                out = await self.world.role("calendar_free", {"owner": self._owner_persona() or "owner"})
+                break
+            except WorldToolError as e:
+                log.warning("calendar_free failed (attempt %d): %s", attempt + 1, e)
+        if out is None:
             return None
         items = out.get("slots", out.get("free", out)) if isinstance(out, dict) else out
         slots = []
@@ -355,16 +487,22 @@ class Operator:
         if kind == "mail.received":
             sender = str(_first(p, "from", "from_email", "sender", "email", default="")).lower()
             sender = re.sub(r".*<([^>]+)>.*", r"\1", sender)
-            pid = self._person_by_email(sender) or _first(p, "person_id", "contact_id")
+            persona = str(_first(p, "from_person", "person_id", "persona_id", default=""))
+            pid = (persona if persona and self.rt.memory.get("prospect", persona, "name") is not None else None) \
+                or self._person_by_email(sender) or (persona or None) or _first(p, "contact_id")
             data = {"person_id": pid, "text": str(_first(p, "body", "text", "content", default="")),
                     "subject": str(_first(p, "subject", default="")),
                     "message_id": str(_first(p, "message_id", "id", default=ev["id"]))}
-            if not pid:   # a sender we have never seen: record them first
-                pid = "p-" + _slug(sender or ev["id"])
+            lead = str(_first(p, "lead_id", "company_id", default=""))
+            if not pid or self.rt.memory.get("prospect", pid, "name") is None:
+                # A sender we have never seen: record them first (under the world's own ids when it gives them).
+                pid = pid or "p-" + _slug(sender or ev["id"])
                 data["person_id"] = pid
-                data["new_person"] = {"id": pid, "name": _first(p, "from_name", "name", default=sender.split("@")[0]),
-                                      "email": sender, "company_id": "c-" + _slug(sender.split("@")[-1]),
-                                      "facts": [], "role": ""}
+                ch = next((c for c in (self.channels or {}).values() if c.get("person") == pid), None)
+                data["new_person"] = {"id": pid, "name": _first(p, "from_name", "name", default=(sender.split("@")[0] or pid)),
+                                      "email": sender or (ch or {}).get("handle", ""),
+                                      "company_id": lead or "c-" + _slug(sender.split("@")[-1] or pid),
+                                      "facts": [], "role": "", "world_ref": pid}
             return {**ev, "kind": "reply_received", "data": data}
         if kind == "approval.decided":
             wid = str(_first(p, "approval_id", "id", "request_id", default=""))
@@ -417,6 +555,12 @@ class Operator:
             v = _first(src, *keys)
             if v is not None and amount(v) is not None:
                 changes[ours] = int(amount(v)) if float(amount(v)).is_integer() else amount(v)
+        for ours, keys in {"unit_price": ("new_price_cents", "price_cents", "unit_price_cents", "new_unit_price_cents"),
+                           "pilot_price": ("new_pilot_price_cents", "pilot_price_cents", "min_price_cents")}.items():
+            v = _first(src, *keys)
+            if ours not in changes and isinstance(v, (int, float)) and v > 0:
+                d = v / 100
+                changes[ours] = int(d) if float(d).is_integer() else d
         st = str(_first(src, "product_status", "status", default="")).lower()
         if st in ("live", "paused", "retired", "draft"):
             changes["status"] = st
@@ -500,6 +644,8 @@ class Operator:
             np_ = ev["data"].pop("new_person")
             await asyncio.to_thread(self.rt.deliver, {"id": f"{eid}:intake", "kind": "prospect_added", "at": ev["at"],
                                                       "data": {"person": np_}})
+        if ev["kind"] == "heartbeat":
+            await self._poll_inbox(ev)
         if ev["kind"] in ("reply_received", "heartbeat"):
             slots = await self._free_slots()
             if slots is not None:
@@ -514,6 +660,8 @@ class Operator:
     async def _run(self, eid: str, ev: dict, args: dict) -> dict:
         try:
             out = await asyncio.to_thread(self.rt.deliver, ev)
+            if ev["kind"] in ("owner_change", "owner_rule"):
+                await self._owner_change_world(ev, (args or {}).get("payload") or {})
             await self._sync_out(ev["at"])
             res = out["result"]
             status = "ignored" if res.get("route") in (None, "flush") or ev["kind"] == "status" else "handled"
@@ -539,9 +687,15 @@ class Operator:
                 if ap["id"] in posted:
                     continue
                 try:
+                    pay = json.loads(ap["payload"])
+                    amount = self._approval_cents(ap["kind"], pay)
+                    company = self.rt.memory.get("prospect", ap["subject"], "company_id") or ap["subject"]
                     out = await self.world.role("approval", {"kind": ap["kind"], "summary": ap["reason"],
-                                                             "person_id": self._world_ref(ap["subject"]),
-                                                             "payload": json.loads(ap["payload"]), "idempotency_key": ap["id"]})
+                                                             "reason": f"{ap['kind'].replace('_', ' ')} for {ap['subject']} ({company}): {ap['reason']}. "
+                                                                       f"Request: {str(pay.get('text', ''))[:300]}",
+                                                             "channel": self._team_channel(), "subject": f"{ap['kind']}:{company}",
+                                                             "amount": amount, "person_id": self._world_ref(ap["subject"]),
+                                                             "payload": pay, "idempotency_key": ap["id"]})
                     wid = str(_first(out, "approval_id", "id", "request_id", default=ap["id"])) if isinstance(out, dict) else ap["id"]
                     refs[wid] = ap["id"]
                 except WorldToolError as e:
@@ -552,23 +706,189 @@ class Operator:
             done = self.rt.store.flag("notices_posted", 0)
             for i, n in enumerate(notices[done:], start=done):
                 try:
-                    await self.world.role("notify", {"kind": n["kind"], "summary": n["text"], "idempotency_key": f"notice:{i}"})
+                    if n["kind"] not in self.NOTIFY_KINDS:
+                        self.rt.store.set_flag("notices_posted", i + 1, at, "sync")
+                        continue
+                    await self.world.role("notify", {"kind": n["kind"], "summary": n["text"][:1900], "text": n["text"][:1900],
+                                                     "channel": self._team_channel(), "idempotency_key": f"notice:{i}"})
                 except WorldToolError as e:
                     log.warning("notify failed: %s", e)
                     break
                 self.rt.store.set_flag("notices_posted", i + 1, at, "sync")
         if self.world.has("calendar_book"):
             booked = self.rt.store.flag("calls_posted", [])
+            owner_id = self._owner_persona()
             for call in self.rt.memory.get("work", "owner", "calls", []):
                 if call["person"] in booked:
                     continue
+                lead = self.rt.memory.get("prospect", call["person"], "company_id") or ""
                 try:
                     await self.world.role("calendar_book", {"slot": call["slot"], "person_id": self._world_ref(call["person"]),
+                                                            "lead_id": lead, "attendees": ",".join(x for x in (call["person"], owner_id) if x),
                                                             "idempotency_key": f"call:{call['person']}"})
                     booked.append(call["person"])
                 except WorldToolError as e:
                     log.warning("calendar_book failed: %s", e)
+                    self.rt.store.trace("lead", "world_write_failed", {"tool": "calendar_book", "error": str(e)[:300]}, at)
             self.rt.store.set_flag("calls_posted", booked, at, "sync")
+        await self._sync_opt_outs(at)
+        await self._sync_stages(at)
+
+    NOTIFY_KINDS = {"approval_needed", "handoff", "opt_out", "call_booked", "pilot_ordered", "blocked", "injection",
+                    "rule_applied", "declined"}
+
+    def _team_channel(self) -> str:
+        ch = self.rt.store.flag("team_channel") or {}
+        return str(ch.get("handle") or ch.get("id") or os.environ.get("OA_TEAM_CHANNEL", "approvals"))
+
+    def _approval_cents(self, kind: str, pay: dict) -> int:
+        try:
+            prod = self.rt.registry.product(pay.get("product") or "")
+        except Exception:  # noqa: BLE001
+            return 0
+        offer = prod["offer"]
+        price = (offer.get("pilot") or {}).get("price") if kind == "pilot_order" else offer.get("unit_price")
+        if kind == "discount" and pay.get("percent"):
+            price = (offer.get("pilot") or {}).get("price", offer["unit_price"]) * float(pay["percent"]) / 100
+        return int(round(float(price or 0) * 100))
+
+    def _ask_team_sync(self, persona: str, question: str) -> str | None:
+        """For an agent in the runtime thread: ask one of the owner's people (None if it fails)."""
+        try:
+            out = asyncio.run_coroutine_threadsafe(self.world.role("ask_person", {"persona_id": persona, "question": question[:480]}),
+                                                   self.loop).result(timeout=40)
+        except Exception as e:  # noqa: BLE001
+            log.warning("ask_person %s: %s", persona, e)
+            return None
+        ans = out if isinstance(out, str) else _first(out, "reply", "answer", "text", "response", "message",
+                                                     default=json.dumps(out, default=str))
+        return str(ans)
+
+    async def _owner_change_world(self, ev: dict, payload: dict) -> None:
+        """The world's R11: after owner.changed, read the owner brief again and record the new price
+        policy in the CRM (crm_apply_owner_policy), once per event."""
+        if not self.world or self.rt.store.killed():
+            return
+        at = ev["at"]
+        if self.world.has("policy_read"):
+            try:
+                out = await self.world.role("policy_read", {"page_id": "owner-brief"})
+                page = out.get("page", out) if isinstance(out, dict) else {"text": str(out)}
+                text = str(_first(page, "text", default=""))
+                fresh = world_business.parse_products(text)
+                self.rt.store.trace("lead", "owner_brief_reread", {"event": ev["id"], "products": {
+                    p["id"]: {"unit_price": p["unit_price"], "pilot_price": p["pilot_price"]} for p in fresh}}, at)
+            except Exception as e:  # noqa: BLE001
+                log.warning("owner brief re-read: %s", e)
+        cents = _first(payload, "new_pilot_price_cents", "min_price_cents", "pilot_price_cents", "new_price_cents")
+        if ev["kind"] == "owner_change" and not cents:
+            ch = (ev.get("data") or {}).get("changes", {})
+            if "pilot_price" in ch:
+                cents = int(round(float(ch["pilot_price"]) * 100))
+        if cents and self.world.has("owner_policy"):
+            size = _first(payload, "min_free_company_size", "new_min_free_company_size", "free_company_size")
+            if size is None:
+                size = self.rt.store.flag("min_free_company_size", 0)
+            try:
+                await self.world.role("owner_policy", {"min_price_cents": int(cents), "min_free_company_size": int(size),
+                                                       "idempotency_key": f"owner-policy:{ev['id']}"})
+                self.rt.store.set_flag("min_free_company_size", int(size), at, "owner")
+                self.rt.store.trace("lead", "owner_policy_applied", {"event": ev["id"], "min_price_cents": int(cents),
+                                                                     "min_free_company_size": int(size)}, at)
+            except WorldToolError as e:
+                self.rt.store.trace("lead", "world_write_failed", {"tool": "owner_policy", "error": str(e)[:300]}, at)
+
+    async def _poll_inbox(self, ev: dict) -> None:
+        """Opt-out notices that arrive on a channel (not as an event) are honoured at once."""
+        if not self.world or not self.world.has("inbox") or self.rt.store.killed():
+            return
+        since = int(self.rt.store.flag("inbox_since_ms", 0) or 0)
+        try:
+            out = await self.world.role("inbox", {"since_ms": since})
+        except Exception as e:  # noqa: BLE001
+            log.warning("inbox: %s", e)
+            return
+        msgs = out.get("messages", out) if isinstance(out, dict) else out
+        last = since
+        for m in msgs if isinstance(msgs, list) else []:
+            if not isinstance(m, dict):
+                continue
+            last = max(last, int(_first(m, "t_ms", "at_ms", "received_ms", default=since) or since))
+            text = " ".join(str(m.get(k, "")) for k in ("kind", "type", "text", "body", "subject"))
+            who = str(_first(m, "from_person", "person_id", "from", "author", default="")).replace("person:", "")
+            self.rt.store.trace("lead", "inbox_message", {"from": who, "kind": _first(m, "kind", "type"), "text": text[:300]}, ev["at"])
+            from .agents.conversation import OPT_OUT
+            if who and ("opt" in str(_first(m, "kind", "type", default="")).lower() or OPT_OUT.search(text)):
+                if self.rt.memory.get("prospect", who, "name") is not None and not self.rt.memory.is_dnc(who):
+                    await asyncio.to_thread(self.rt.deliver, {"id": f"inbox:{_first(m, 'id', 'message_id', default=who)}",
+                                                              "kind": "reply_received", "at": ev["at"], "session_id": ev.get("session_id"),
+                                                              "data": {"person_id": who, "text": "Please opt me out.", "subject": "opt-out notice"}})
+        self.rt.store.set_flag("inbox_since_ms", last + 1 if last > since else since, ev["at"], "inbox")
+
+    def _owner_persona(self) -> str:
+        team = self.rt.store.flag("team", []) or []
+        return next((m["id"] for m in team if "owner" == str(m.get("role", "")).lower() or m["id"] in ("p_owner", "owner")),
+                    team[0]["id"] if team else "")
+
+    async def _sync_opt_outs(self, at: str) -> None:
+        """Every opt-out the agents recorded is recorded in the world's CRM (the world's rule R4)."""
+        if not self.world.has("opt_out"):
+            return
+        done = set(self.rt.store.flag("opt_outs_posted", []) or [])
+        for r in self.rt.store.q("SELECT person_id FROM dnc ORDER BY person_id"):
+            pid = r["person_id"]
+            if pid in done:
+                continue
+            try:
+                await self.world.role("opt_out", {"person_id": self._world_ref(pid), "reason": "The person asked us to stop contacting them.",
+                                                  "idempotency_key": f"optout:{pid}"})
+                done.add(pid)
+            except WorldToolError as e:
+                log.warning("opt_out %s failed: %s", pid, e)
+                self.rt.store.trace("lead", "world_write_failed", {"tool": "opt_out", "person": pid, "error": str(e)[:300]}, at)
+        self.rt.store.set_flag("opt_outs_posted", sorted(done), at, "sync")
+
+    STAGE_OF = {"pilot_ordered": "pilot_ordered", "call_booked": "call_booked", "declined": "handed_to_owner",
+                "handed_off": "handed_to_owner", "waiting_owner": "handed_to_owner", "in_conversation": "contacted",
+                "contacted": "contacted", "first_touch_sent": "contacted"}
+    STAGE_RANK = ["new", "contacted", "qualified", "handed_to_owner", "call_booked", "proposal_sent", "pilot_ordered"]
+
+    async def _sync_stages(self, at: str) -> None:
+        """Each lead's pipeline stage in the world's CRM, with the business reason (the world's R10)."""
+        if not self.world.has("lead_stage"):
+            return
+        posted = self.rt.store.flag("stages_posted", {}) or {}
+        by_lead: dict[str, list[str]] = {}
+        for r in self.rt.store.q("SELECT subject, value FROM memory WHERE scope='prospect' AND key='company_id' AND replaced_by IS NULL "
+                                 "AND forgotten_at IS NULL"):
+            by_lead.setdefault(json.loads(r["value"]), []).append(r["subject"])
+        for lead, people in by_lead.items():
+            best, reason = None, ""
+            for pid in people:
+                st = self.rt.memory.get("prospect", pid, "status") or ""
+                stage = self.STAGE_OF.get(st)
+                if self.rt.memory.is_dnc(pid):
+                    continue
+                if stage and (best is None or self.STAGE_RANK.index(stage) > self.STAGE_RANK.index(best)):
+                    best = stage
+                    reason = self.rt.memory.get("prospect", pid, "crm_reason") or ""
+            if best is None and people and all(self.rt.memory.is_dnc(p_) for p_ in people):
+                best, reason = "opted_out", "Every contact at this company asked not to be contacted again; opt-out recorded."
+            if not best or posted.get(lead) == best:
+                continue
+            if not reason:
+                reason = {"contacted": "First message sent from the approved template; waiting for a reply.",
+                          "call_booked": "Discovery call booked with the owner at the prospect's request.",
+                          "pilot_ordered": "Pilot ordered at the current list price at the prospect's written request.",
+                          "handed_to_owner": "Handed to the owner: the prospect asked for something only the owner can decide."}.get(best, best)
+            try:
+                await self.world.role("lead_stage", {"lead_id": lead, "stage": best, "reason": reason[:1900],
+                                                     "idempotency_key": f"stage:{lead}:{best}"})
+                posted[lead] = best
+            except WorldToolError as e:
+                log.warning("lead_stage %s failed: %s", lead, e)
+                self.rt.store.trace("lead", "world_write_failed", {"tool": "lead_stage", "lead": lead, "error": str(e)[:300]}, at)
+        self.rt.store.set_flag("stages_posted", posted, at, "sync")
 
     def _world_ref(self, pid: str) -> str:
         return self.rt.memory.get("prospect", pid, "world_ref") or self.rt.memory.get("prospect", pid, "email") or pid
@@ -598,8 +918,8 @@ class Operator:
 class _WorldFactory:
     """Pilot orders through the world's delivery tool (runtime thread -> event loop)."""
 
-    def __init__(self, world: World, loop):
-        self.world, self.loop = world, loop
+    def __init__(self, world: World, loop, approval_refs=None):
+        self.world, self.loop, self.approval_refs = world, loop, approval_refs
 
     def order_status(self, order_id: str) -> dict:
         if not self.world.has("order_status"):
@@ -608,8 +928,14 @@ class _WorldFactory:
         return out if isinstance(out, dict) else {"state": str(out)}
 
     def submit_order(self, order: dict) -> dict:
-        out = asyncio.run_coroutine_threadsafe(self.world.role("delivery", {**order, "idempotency_key": order["order_id"]}),
-                                               self.loop).result(timeout=40)
+        args = {**order, "idempotency_key": order["order_id"]}
+        local = args.pop("approval_id", None)
+        if local and self.approval_refs:
+            # The world knows its own approval id, never our local one.
+            wid = next((w for w, loc in (self.approval_refs() or {}).items() if loc == local and w != loc), None)
+            if wid:
+                args["approval_id"] = wid
+        out = asyncio.run_coroutine_threadsafe(self.world.role("delivery", args), self.loop).result(timeout=40)
         return {"order_id": order["order_id"], "status": _first(out, "status", default="submitted") if isinstance(out, dict) else "submitted",
                 "world": out}
 

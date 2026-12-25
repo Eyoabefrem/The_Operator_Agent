@@ -162,7 +162,8 @@
         "properties": {
           "id": {
             "type": "string",
-            "pattern": "^E[0-9]+$"
+            "pattern": "^(E[0-9]+|[a-z0-9][a-z0-9._-]{0,99})$",
+            "description": "E1, E2 ... in our registry; the world's own evidence ids (ev-...) for products read from a world's evidence catalogue"
           },
           "claim": {
             "type": "string"
@@ -306,6 +307,20 @@
           }
         }
       }
+    },
+    "source": {
+      "enum": [
+        "registry",
+        "world"
+      ],
+      "description": "world: read at session start from the world's owner brief (operator_agent/world_business.py)"
+    },
+    "not_claims": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "capabilities the evidence catalogue says must never be claimed; a prospect asking for one gets a truthful decline"
     }
   }
 }

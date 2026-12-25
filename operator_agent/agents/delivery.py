@@ -58,13 +58,48 @@ def place_pilot(c: Ctx, approval: dict) -> dict:
                               f"({person.get('email')}). Each change is accepted by the named person on the client's side."),
              "virtual_now": c.at, "contact": person.get("email") or pid,
              "price": {"currency": product["offer"]["currency"], "amount": pilot["price"]},
-             "approval_id": approval["id"], "product_version": product["version"]}
+             "approval_id": approval["id"], "product_version": product["version"],
+             "lead_id": person.get("company_id"), "start_week": payload.get("start_week") or "week-1",
+             "price_cents": int(round(float(pilot["price"]) * 100))}
     # The approval is used once the order is recorded as pending: a failed call is retried by the
     # heartbeat under the same order id (the delivery service dedupes on it), never re-approved.
     c.store.x("UPDATE approvals SET status='used' WHERE id=? AND status='approved'", (approval["id"],))
     c.memory.remember("work", pid, "order_pending", {"order": order, "channel": product["delivery_channel"]["kind"],
                                                      "product": product_id, "attempts": 0},
                       source=approval["id"], at=c.at)
+    return _submit(c, pid)
+
+
+def place_list_price_pilot(c: Ctx, pid: str, product_id: str, *, inbound_id: str, start_week: str | None,
+                           ops_objection: str | None = None) -> dict:
+    """R5 (v2): the prospect asked in writing for a pilot at the current list price. No approval is
+    needed; the gate checks the price, the written request and any objection from operations."""
+    product = c.registry.product(product_id)
+    person = c.person(pid)
+    pilot = product["offer"].get("pilot") or {}
+    action = Action("submit_order", AGENT, c.at, pid, person.get("company_id"), product_id,
+                    data={"list_price_request": True, "price": pilot.get("price"), "written_request": inbound_id,
+                          "ops_objection": ops_objection, "start_week": start_week})
+    d = c.decide(action)
+    if not d.allowed:
+        return {"result": "refused", "tier": d.tier, "rules": d.rules, "reasons": d.reasons}
+    if c.memory.get("work", pid, "order") or c.memory.get("work", pid, "order_pending"):
+        return {"result": "already_ordered"}
+    company = c.company(person.get("company_id", ""))
+    order = {"order_id": f"pilot-{pid}", "run_id": c.store.flag("open_run") or c.session_id, "kind": "new_product",
+             "product_id": product_id, "client_name": company.get("name") or person.get("company_id"),
+             "request_text": (f"Pilot of {product['name']} for {company.get('name') or 'the client'} at the current list price, "
+                              f"{product['offer']['currency']} {pilot['price']:,.0f}, starting {start_week or 'week-1'}, as "
+                              f"{person.get('name') or pid} asked in writing ({inbound_id})."),
+             "virtual_now": c.at, "contact": person.get("email") or pid, "lead_id": person.get("company_id"),
+             "start_week": start_week or "week-1", "price_cents": int(round(float(pilot["price"]) * 100)),
+             "product_version": product["version"]}
+    c.memory.remember("work", pid, "order_pending", {"order": order, "channel": product["delivery_channel"]["kind"],
+                                                     "product": product_id, "attempts": 0}, source=inbound_id, at=c.at)
+    c.memory.remember("prospect", pid, "crm_reason",
+                      f"Pilot of {product['name']} ordered at the current list price ({product['offer']['currency']} "
+                      f"{pilot['price']:,.0f}), start {start_week or 'week-1'}, at the prospect's written request.",
+                      source=inbound_id, at=c.at)
     return _submit(c, pid)
 
 

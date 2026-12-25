@@ -8,7 +8,7 @@ instructions: |
   never orders twice. Tell the customer when the status changes.
 model: {name: gemini-3.5-flash-lite, max_output_tokens: 300, max_calls_per_day: 20, max_turns: 1, deterministic_only: true}
 tools:
-  - {name: submit_order, tier: wait_for_owner, note: "runs only with an approval id"}
+  - {name: submit_order, tier: wait_for_owner, note: "runs with the owner's approval id, or for a list-price pilot the prospect asked for in writing (R5 v2)"}
   - {name: order_status, tier: act}
   - {name: send_status_update, tier: act}
 context_recipe:

@@ -152,7 +152,8 @@ class Outbox:
                 continue
             try:
                 receipt = mailer.send(idem_key=row["idem_key"], to=contact_of(row["person_id"]),
-                                      subject=row["subject"] or "", body=row["body"], meta={"kind": row["kind"]})
+                                      subject=row["subject"] or "", body=row["body"],
+                                      meta={"kind": row["kind"], "evidence_ids": row["meta"].get("evidence_ids") or []})
             except Exception as e:  # noqa: BLE001
                 # The mail service failed (a 503 window, a timeout). The row stays queued under the same
                 # idempotency key and is tried again at the next flush; if the service did take it before

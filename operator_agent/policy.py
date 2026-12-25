@@ -109,7 +109,11 @@ def _dt(at: str) -> datetime:
 
 
 def _slot(s: str) -> datetime | None:
-    """A calendar slot as the world writes it: ISO, '...Z', or '2027-01-05 10:00 UTC'."""
+    """A calendar slot as the world writes it: ISO, '...Z', '2027-01-05 10:00 UTC', or 'p-d3-1000'."""
+    from .world_business import world_slot_time
+    w = world_slot_time(s)
+    if w:
+        return w
     t = s.strip().replace(" UTC", "+00:00").replace("Z", "+00:00")
     try:
         v = datetime.fromisoformat(t)
@@ -379,6 +383,25 @@ class Policy:
             d.raise_to("never", "R5", "order names no live product")
             return
         aid = a.data.get("approval_id")
+        if a.data.get("list_price_request") and not aid:
+            # R5 (v2): the prospect asked in writing for a pilot at the current list price.
+            pilot = (product["offer"].get("pilot") or {})
+            if not pilot or float(a.data.get("price", -1)) != float(pilot["price"]) or a.data.get("discount"):
+                d.raise_to("wait_for_owner", "R5", "the pilot is not at the current list price, so it waits for the owner")
+                return
+            if not a.data.get("written_request"):
+                d.raise_to("wait_for_owner", "R5", "no written request from the prospect for this pilot")
+                return
+            if a.data.get("ops_objection"):
+                d.raise_to("wait_for_owner", "R5", f"the owner's operations person raised: {a.data['ops_objection'][:200]}")
+                return
+            if product["delivery_channel"]["kind"] != "factory-contract-v1":
+                d.raise_to("never", "R5", f"{product['id']} is not delivered through a factory channel")
+                return
+            d.tier = "act_and_tell"
+            d.rules.append("R5")
+            d.reasons.append(f"list-price pilot ({pilot['price']:g}) requested in writing ({a.data['written_request']})")
+            return
         rows = self.s.q("SELECT * FROM approvals WHERE id=?", (aid,)) if aid else []
         if not rows or rows[0]["status"] != "approved" or rows[0]["kind"] != "pilot_order" or rows[0]["subject"] != a.person_id:
             d.raise_to("wait_for_owner", "R5", "a pilot order runs only with the owner's approval for this person")
