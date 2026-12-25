@@ -144,15 +144,17 @@ def product_entries(biz: dict, owner_id: str, updated: str = "2026-12-20") -> di
 
 
 WORLD_TEMPLATE = {
-    "id": "first-touch-world", "version": 1, "status": "approved", "purpose": "first_touch", "product": "any",
+    "id": "first-touch-world", "version": 2, "status": "approved", "purpose": "first_touch", "product": "any",
     "approved_by": "world owner brief",
     "subject": "{company}: {product_name}",
     "body": ("Hi {first_name},\n\n{fit_line}\n\nWe offer {product_name}: {product_outcome}. {evidence_line}\n\n"
-             "A pilot is {currency} {pilot_price}. Would a 20-minute call with the owner be useful?\n\n"
+             "{pilot_line} Would a 20-minute call with the owner be useful?\n\n"
              "If you would rather not hear from us, reply \"stop\" and we will not write again.\n\n{sign}"),
     "model_slots": ["fit_line"], "max_slot_chars": 220,
     "lineage": [{"version": 1, "by": "developer", "at": "2026-12-25",
-                 "why": "first message for products read from the world's owner brief; prices and evidence filled by code"}],
+                 "why": "first message for products read from the world's owner brief; prices and evidence filled by code"},
+                {"version": 2, "by": "developer", "at": "2026-12-25",
+                 "why": "price line keeps the brief's 'a month' (product-b's pilot is an add-on of USD 400 a month, not USD 400)"}],
 }
 
 

@@ -31,6 +31,19 @@ def clean_slot(text: str, max_chars: int) -> str:
     return t.strip()
 
 
+def _pilot_line(offer: dict) -> str:
+    """The price sentence of the world's first message, in the brief's own terms."""
+    pilot = offer.get("pilot") or {}
+    cur = offer["currency"]
+    monthly = "per month" in str(pilot.get("terms", "")).lower() or offer.get("unit") == "month"
+    if pilot and monthly:
+        return (f"It is {cur} {money(offer['unit_price'])} a month, and a pilot add-on is "
+                f"{cur} {money(pilot['price'])} a month.")
+    if pilot:
+        return f"A pilot is {cur} {money(pilot['price'])}."
+    return f"It is {cur} {money(offer['unit_price'])} per {offer.get('unit') or 'plan'}."
+
+
 def render(template: dict, *, product: dict, owner: dict, person: dict, company: dict,
            slots: dict | None = None, evidence_id: str | None = None,
            last_subject: str = "", last_sent_at: str | None = None) -> dict:
@@ -46,6 +59,7 @@ def render(template: dict, *, product: dict, owner: dict, person: dict, company:
         "unit_price": money(offer["unit_price"]),
         "pilot_price": money(pilot["price"]) if pilot else "",
         "pilot_units": str(pilot.get("units", "")),
+        "pilot_line": _pilot_line(offer),
         "evidence_line": evidence_line(product, eid),
         "sign": f"The {owner['business_name']} team",
         "last_subject": last_subject,
