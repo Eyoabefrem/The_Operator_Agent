@@ -163,6 +163,12 @@ def _fake_world():
 @pytest.fixture(scope="module")
 def srv(tmp_path_factory):
     d = tmp_path_factory.mktemp("pw")
+    seed = os.environ.get("PW_DATA_SEED")
+    if seed:
+        # Start from a copy of a real data folder (earlier runs, an open session, stale answers), as the
+        # relay does, instead of an empty one.
+        import shutil
+        shutil.copytree(seed, d, dirs_exist_ok=True, ignore=shutil.ignore_patterns("archive", "market", "*.log"))
     os.environ["OA_DATA_DIR"] = str(d)
     os.environ["OA_DB_PATH"] = str(d / "operator.db")
     saved = os.environ.pop("GEMINI_API_KEY", "")
