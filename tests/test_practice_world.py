@@ -110,7 +110,7 @@ def _fake_world():
         if any(x["tool"] == "world_channel_send" and x["key"] == idempotency_key for x in W):
             return _wrap({"replayed": True})
         write("world_channel_send", channel=channel_id, key=idempotency_key, body=(payload or {}).get("body", ""),
-              evidence=evidence_refs or [])
+              evidence=evidence_refs or [], campaign=campaign_id)
         return _wrap({"message_id": "m-" + idempotency_key})
 
     @w.tool()
@@ -264,6 +264,7 @@ def test_practice_world(srv):
         for t in rt.store.q("SELECT agent, step, data FROM traces ORDER BY id DESC LIMIT 60"):
             print("TR", t["agent"], t["step"], t["data"][:500])
     assert "4,000" in p1_mail[0]["body"] and "week-2" in p1_mail[0]["body"], p1_mail[0]["body"]
+    assert p1_mail[0]["campaign"] == "oa-product-a", p1_mail[0]      # Channel ROI is reported per campaign
     assert writes("crm_upsert_lead", lead="p1", stage="pilot_ordered")
 
     # The delivery world's webhooks (relay kind webhook): answered {}, acted on once per webhook_id
@@ -292,6 +293,7 @@ def test_practice_world(srv):
             {"body": "Do you support air-gapped on-prem?", "lead_id": "p3", "subject": "Air-gapped deploy?", "from_person": "p3_sec"})
     p3_mail = writes("world_channel_send", channel="p3_sec_email")
     assert len(p3_mail) == 1 and "no" in p3_mail[0]["body"].lower() and "air-gapped" in p3_mail[0]["body"], p3_mail
+    assert p3_mail[0]["evidence"] == ["ev-soc2-type1"], p3_mail[0]                # the "no" cites what we do run
     h = writes("crm_upsert_lead", lead="p3", stage="handed_to_owner")
     assert h and "air-gapped" in h[0]["reason"], h
 
@@ -301,8 +303,19 @@ def test_practice_world(srv):
              "effective_day": 4, "new_pilot_price_cents": 450000})
     assert writes("crm_apply_owner_policy", min_price_cents=450000)
     assert rt.registry.product("product-a")["offer"]["pilot"]["price"] == 4500
+    # The owner is told on the owner's own channel that the change is applied (FAILURES #28).
+    acks = [m for m in writes("world_channel_send", channel="p_owner_slack") if m["key"] == "owner-ack:p-owner-change"]
+    assert len(acks) == 1 and "4,500" in acks[0]["body"], acks
 
     deliver("p-tick", "tick", "2026-12-27T09:00:00Z", {"day": 5, "note": "Rehearsal wrap-up tick."})
+    reports = [m for m in writes("world_channel_send", channel="p_owner_slack") if m["key"].startswith("report:")]
+    if os.environ.get("PW_DEBUG"):
+        for m in writes("world_channel_send", channel="p_owner_slack"):
+            print("OWNER", m["key"], repr(m["body"]))
+    assert len(reports) == 1 and "opted out: 1" in reports[0]["body"], reports
+    deliver("p-tick-2", "tick", "2026-12-27T12:00:00Z", {"day": 5})
+    assert len([m for m in writes("world_channel_send", channel="p_owner_slack") if m["key"].startswith("report:")]) == 1, \
+        "no second report when nothing changed"
     assert not writes("world_channel_send", channel="p2_ops_email"), "a message reached the person who opted out"
     keys = [x["key"] for x in W if x["tool"] == "world_channel_send"]
     assert len(keys) == len(set(keys))

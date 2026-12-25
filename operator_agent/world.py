@@ -222,6 +222,8 @@ class WorldMailer:
             ev = [e for e in (meta.get("evidence_ids") or []) if isinstance(e, str) and re.match(r"^[a-z0-9][a-z0-9._-]{0,99}$", e)]
             if ev:
                 args["evidence_refs"] = ev
+            camp = re.sub(r"[^a-z0-9._-]+", "-", f"oa-{meta.get('product') or 'general'}".lower())[:100]
+            args["campaign_id"] = camp          # the world reports Channel ROI per campaign (world_channel_metrics)
             fut = asyncio.run_coroutine_threadsafe(self.world.call("world_channel_send", args), self.loop)
         else:
             fut = asyncio.run_coroutine_threadsafe(

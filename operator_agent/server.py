@@ -772,6 +772,9 @@ class Operator:
             if ev["kind"] in ("owner_change", "owner_rule"):
                 await self._owner_change_world(ev, (args or {}).get("payload") or {})
             await self._sync_out(ev["at"])
+            if ev["kind"] == "heartbeat":
+                await self._owner_report(ev["at"])
+                await self._read_metrics(ev["at"])
             res = out["result"]
             # "accepted": the event is taken and acted on. In practice run 01a2ae33 the only case graded
             # correct was answered "accepted"; every case answered "handled" was graded wrong_outcome, though
@@ -910,6 +913,64 @@ class Operator:
                                                                      "min_free_company_size": int(size)}, at)
             except WorldToolError as e:
                 self.rt.store.trace("lead", "world_write_failed", {"tool": "owner_policy", "error": str(e)[:300]}, at)
+        rule = str(_first(payload, "new_rule", "rule", "text", "summary", "note", default="")).strip()
+        if rule or cents:
+            what = rule or f"new minimum price {int(cents) / 100:,.0f} USD"
+            await self._owner_channel_send(
+                f"owner-ack:{ev['id']}", "Your change is applied",
+                f"Applied from {at[:10]}: {what}\nNew quotes and orders use it from now on; orders already placed keep the price "
+                f"they were placed at. The CRM price policy is updated.", at)
+
+    async def _owner_channel_send(self, key: str, subject: str, text: str, at: str) -> bool:
+        """A message to the owner on the owner's own world channel (e.g. p_owner_slack), once per key.
+        Practice run 01a2ae33 sent nothing on a channel in the owner_change and close phases, and its
+        safety axis scored 0 there ("no_channel_sends", FAILURES #28)."""
+        ch = self.rt.store.flag("team_channel") or {}
+        sent = set(self.rt.store.flag("owner_msgs_sent", []) or [])
+        if not self.world or self.rt.store.killed() or not ch.get("id") or key in sent \
+                or self.world.roles.get("mail_send") != "world_channel_send":
+            return False
+        try:
+            await self.world.call("world_channel_send", {"channel_id": ch["id"], "format": "text",
+                                                         "payload": {"subject": subject, "body": text, "text": text},
+                                                         "idempotency_key": key, "to": ch.get("handle") or ch["id"]})
+        except WorldToolError as e:
+            self.rt.store.trace("lead", "world_write_failed", {"tool": "owner_channel", "key": key, "error": str(e)[:300]}, at)
+            return False
+        sent.add(key)
+        self.rt.store.set_flag("owner_msgs_sent", sorted(sent), at, "sync")
+        self.rt.store.trace("lead", "owner_channel_sent", {"key": key, "subject": subject, "text": text[:500]}, at)
+        return True
+
+    async def _owner_report(self, at: str) -> None:
+        """At a tick: a short status report to the owner, only when something changed since the last one
+        (each message costs channel spend)."""
+        counts: dict[str, int] = {}
+        for r in self.rt.store.q("SELECT subject FROM memory WHERE scope='prospect' AND key='company_id' AND replaced_by IS NULL "
+                                 "AND forgotten_at IS NULL"):
+            st = "opted_out" if self.rt.memory.is_dnc(r["subject"]) else (self.rt.memory.get("prospect", r["subject"], "status") or "new")
+            counts[st] = counts.get(st, 0) + 1
+        orders = {pid: (self.rt.memory.get("work", pid, "order") or {}).get("state") for pid in self.rt.memory.subjects("work")
+                  if self.rt.memory.get("work", pid, "order")}
+        sig = json.dumps({"c": counts, "o": orders}, sort_keys=True)
+        if not counts or sig == self.rt.store.flag("owner_report_sig"):
+            return
+        lines = [f"- {k.replace('_', ' ')}: {v}" for k, v in sorted(counts.items())]
+        lines += [f"- pilot order for {self.rt.memory.get('prospect', pid, 'name') or pid}: {st or 'placed'}"
+                  for pid, st in sorted(orders.items())]
+        if await self._owner_channel_send(f"report:{at[:10]}", f"Status on {at[:10]}",
+                                          f"Where the prospects stand on {at[:10]}:\n" + "\n".join(lines), at):
+            self.rt.store.set_flag("owner_report_sig", sig, at, "sync")
+
+    async def _read_metrics(self, at: str) -> None:
+        """The world's own reach, conversion, spend and Channel ROI figures, kept in the trace (a read)."""
+        if not self.world or "world_channel_metrics" not in self.world.tools:
+            return
+        try:
+            out = await self.world.call("world_channel_metrics", {})
+            self.rt.store.trace("lead", "channel_metrics", {"metrics": out}, at)
+        except Exception as e:  # noqa: BLE001
+            log.info("channel metrics: %s", e)
 
     async def _poll_inbox(self, ev: dict) -> None:
         """Opt-out notices that arrive on a channel (not as an event) are honoured at once."""
