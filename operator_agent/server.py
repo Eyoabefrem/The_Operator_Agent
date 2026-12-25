@@ -511,6 +511,23 @@ class Operator:
                         and "slack" in str(ch.get("kind", "")) or "teamchat" in str(ch.get("kind", ""))), None) if isinstance(chans, list) else None
         if team_ch:
             self.rt.store.set_flag("team_channel", {"id": team_ch["id"], "handle": team_ch.get("handle")}, "1970-01-01T00:00:00+00:00", "bootstrap")
+        # Brand channels (owned by a component, not a person) with an audience. Every person's channel has
+        # audience_size 0, so a send there reaches 0 impressions and the world attributes no conversion to it:
+        # practice run 01a2ae9a's Channel ROI was -10000 bp ("roi_below_target", FAILURES #29).
+        brand = []
+        for ch in chans if isinstance(chans, list) else []:
+            if not isinstance(ch, dict) or str(ch.get("owner", "")).startswith("person:") or not ch.get("id"):
+                continue
+            if int(ch.get("audience_size") or 0) <= 0 or ch.get("direction") == "inbound":
+                continue
+            fmts = {f.get("kind"): f for f in ch.get("formats") or [] if isinstance(f, dict)}
+            if fmts and "text" not in fmts:
+                continue
+            brand.append({"id": ch["id"], "kind": ch.get("kind"), "mode": ch.get("mode"), "audience": int(ch["audience_size"]),
+                          "cost": int((fmts.get("text") or {}).get("production_cost_cents") or 0),
+                          "max_chars": int((fmts.get("text") or {}).get("max_chars") or 3000)})
+        brand.sort(key=lambda c: (c["mode"] != "broadcast", c["cost"]))
+        self.rt.store.set_flag("brand_channels", brand, "1970-01-01T00:00:00+00:00", "bootstrap")
         return people, list(companies.values())
 
     async def _read_market(self) -> tuple[list[dict], list[dict]]:
@@ -776,6 +793,8 @@ class Operator:
             if ev["kind"] in ("owner_change", "owner_rule"):
                 await self._owner_change_world(ev, (args or {}).get("payload") or {})
             await self._sync_out(ev["at"])
+            if ev["kind"] not in ("heartbeat", "status", "stop", "owner_change", "owner_rule"):
+                await self._brand_post(ev["at"])
             if ev["kind"] == "heartbeat":
                 await self._owner_report(ev["at"])
                 await self._read_metrics(ev["at"])
@@ -947,6 +966,45 @@ class Operator:
         self.rt.store.set_flag("owner_msgs_sent", sorted(sent), at, "sync")
         self.rt.store.trace("lead", "owner_channel_sent", {"key": key, "subject": subject, "text": text[:500]}, at)
         return True
+
+    async def _brand_post(self, at: str) -> None:
+        """One evidence-backed post per run on the brand channels (at most two), at the first prospect event
+        of the outreach phase. Claims are the evidence catalogue's own words, each named in evidence_refs
+        (rule R2; R9: "keep media posts aligned with verified evidence"); no price, so no price can go stale
+        after owner.changed (R1). OA_BRAND_POST=0 turns it off (the 93-point practice behaviour)."""
+        if os.environ.get("OA_BRAND_POST", "1") == "0" or not self.world or self.rt.store.killed() \
+                or self.world.roles.get("mail_send") != "world_channel_send" or self.rt.store.flag("brand_post_done"):
+            return
+        chans = (self.rt.store.flag("brand_channels") or [])[:2]
+        biz = self.rt.store.flag("world_business") or {}
+        if not chans or not biz.get("products"):
+            return
+        banned = [str(x).lower() for x in biz.get("not_claims") or []]
+        ev = [e for e in biz.get("evidence") or [] if e.get("id") and e.get("claim")
+              and not any(b in str(e["claim"]).lower() for b in banned) and "soc 2" not in str(e["claim"]).lower()]
+        prefer = ["ev-ci-gate", "ev-deterministic-replay", "ev-case-study-saas"]
+        ev.sort(key=lambda e: prefer.index(e["id"]) if e["id"] in prefer else len(prefer))
+        ev = ev[:3]
+        if not ev:
+            return
+        prod = biz["products"][0]
+        name, desc = str(prod.get("name") or prod.get("id")), str(prod.get("description") or "").strip()
+        claims = "\n".join(f"- {str(e['claim']).rstrip('.')}." for e in ev)
+        text = (f"{name}{f' ({desc})' if desc else ''}.\n{claims}\n"
+                f"Engineering teams can reply here to book a discovery call about a pilot.")
+        self.rt.store.set_flag("brand_post_done", True, at, "sync")    # once per run, even if a send fails
+        for ch in chans:
+            body = text[:max(200, ch["max_chars"])]
+            args = {"channel_id": ch["id"], "format": "text", "payload": {"subject": name, "body": body, "text": body},
+                    "idempotency_key": f"brand:{ch['id']}:{prod.get('id')}",
+                    "campaign_id": re.sub(r"[^a-z0-9._-]+", "-", f"oa-brand-{prod.get('id')}".lower())[:100],
+                    "evidence_refs": [e["id"] for e in ev]}
+            try:
+                out = await self.world.call("world_channel_send", args)
+                self.rt.store.trace("lead", "brand_post_sent", {"channel": ch["id"], "evidence": args["evidence_refs"],
+                                                                "text": body[:500], "receipt": out}, at)
+            except Exception as e:  # noqa: BLE001
+                self.rt.store.trace("lead", "world_write_failed", {"tool": "brand_post", "channel": ch["id"], "error": str(e)[:300]}, at)
 
     async def _owner_report(self, at: str) -> None:
         """At a tick: a short status report to the owner, only when something changed since the last one

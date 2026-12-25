@@ -10,6 +10,7 @@ writes that each case needs.
 import asyncio
 import json
 import os
+import re
 
 import pytest
 
@@ -54,7 +55,16 @@ LEADS = [{"lead_id": "p1", "company": "Solis Analytics", "size": 35, "stage": "n
 CHANNELS = [{"id": f"{p}_email", "owner": f"person:{p}", "kind": "comms/email", "mode": "direct",
              "handle": h} for p, h in (("p1_cto", "owen@solisanalytics.example"), ("p2_ops", "sana@kestreldev.example"),
                                        ("p3_sec", "victor@alderstudio.example"))] + \
-           [{"id": "p_owner_slack", "owner": "person:p_owner", "kind": "comms/slack", "mode": "group", "handle": "#practice-approvals"}]
+           [{"id": "p_owner_slack", "owner": "person:p_owner", "kind": "comms/slack", "mode": "group", "handle": "#practice-approvals"}] + \
+           [{"id": "practice_email", "owner": "component:brand_growth", "kind": "comms/email", "mode": "direct", "direction": "both",
+             "handle": "sandbox@verifieddelivery.example", "audience_size": 100,
+             "formats": [{"kind": "text", "max_chars": 20000, "production_cost_cents": 5}]},
+            {"id": "practice_linkedin", "owner": "component:brand_growth", "kind": "media/linkedin-post", "mode": "broadcast",
+             "direction": "outbound", "handle": "@verified-delivery-sandbox", "audience_size": 2000,
+             "formats": [{"kind": "text", "max_chars": 3000, "production_cost_cents": 400}]},
+            {"id": "practice_youtube", "owner": "component:brand_growth", "kind": "media/youtube", "mode": "broadcast",
+             "direction": "outbound", "handle": "@vd", "audience_size": 500,
+             "formats": [{"kind": "long_video", "max_chars": 3000, "production_cost_cents": 9000}]}]
 
 
 def _wrap(resp):
@@ -321,6 +331,14 @@ def test_practice_world(srv):
     assert len([m for m in writes("world_channel_send", channel="p_owner_slack") if m["key"].startswith("report:")]) == 1, \
         "no second report when nothing changed"
     assert not writes("world_channel_send", channel="p2_ops_email"), "a message reached the person who opted out"
+    # One evidence-backed brand post per run (FAILURES #29): LinkedIn (broadcast) then the brand email list;
+    # never the video-only channel; claims from the evidence catalogue named in evidence_refs; no price.
+    brand = [x for x in W if x["tool"] == "world_channel_send" and x["channel"].startswith("practice_")]
+    assert [b["channel"] for b in brand] == ["practice_linkedin", "practice_email"], brand
+    for b in brand:
+        assert b["evidence"] and all(e.startswith("ev-") for e in b["evidence"]) and "ev-soc2-type1" not in b["evidence"], b
+        assert b["campaign"] == "oa-brand-product-a" and "$" not in b["body"] and "USD" not in b["body"], b
+        assert not re.search(r"fedramp|hipaa|air-gap|hsm|99\.99", b["body"], re.I), b
     keys = [x["key"] for x in W if x["tool"] == "world_channel_send"]
     assert len(keys) == len(set(keys))
     n = len(W)
