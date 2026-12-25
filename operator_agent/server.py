@@ -71,9 +71,32 @@ def _first(d: Any, *keys, default=None):
     return default
 
 
+def _base_db() -> Path:
+    return Path(os.environ.get("OA_DB_PATH", str(DATA / "operator.db")))
+
+
+def run_db(run_id: str) -> Path:
+    """Each run gets its own memory: every Sim Hours run is a fresh world that reuses the same event
+    ids (p1-mail, p2-optout, ...), so a shared store answered run 2's events with run 1's results and
+    carried run 1's opt-outs, bookings and posted-flags into a world that had none (FAILURES #23)."""
+    safe = re.sub(r"[^A-Za-z0-9._-]+", "_", str(run_id))[:80] or "run"
+    p = _base_db().parent / "runs" / safe / _base_db().name
+    p.parent.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def _session_run() -> str | None:
+    try:
+        return json.loads(SESSION_FILE.read_text(encoding="utf-8")).get("run_id")
+    except (OSError, ValueError):
+        return None
+
+
 class Operator:
     def __init__(self) -> None:
-        self.rt = Runtime(db_path=os.environ.get("OA_DB_PATH", str(DATA / "operator.db")))
+        run = _session_run()
+        db = run_db(run) if run and run_db(run).exists() else _base_db()
+        self.rt = Runtime(db_path=str(db))
         self.world: World | None = None
         self.loop: asyncio.AbstractEventLoop | None = None
         self.in_flight: dict[str, float] = {}
@@ -127,6 +150,11 @@ class Operator:
             return self._keep("start", run_id, {"accepted": False, "message": "world.mcp_url and operator_token are required"},
                               args.get("virtual_now", ""))
         at = args.get("virtual_now") or "1970-01-01T00:00:00+00:00"
+        target = run_db(run_id)
+        if Path(self.rt.store.path).resolve() != target.resolve():
+            # A new run: a fresh store and checkpoints of its own (the last run's stay on disk as its record).
+            self.rt = Runtime(db_path=str(target))
+            self.world, self.in_flight = None, {}
         self.rt.store.set_flag("open_run", run_id, at, "contract")
         self.rt.store.set_flag("kill_switch", False, at, "start_session")
         self.rt.store.set_flag("run_meta", {"run_id": run_id, "client_name": args.get("client_name"),

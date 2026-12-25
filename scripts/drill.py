@@ -162,7 +162,7 @@ def run(name: str, live: bool, kill_at: tuple[str, float] | None) -> dict:
     status = call(srv.port, "status")
     call(srv.port, "stop", {"stop_id": f"stop-{name}", "reason": "drill over"})
     srv.kill()
-    db = sqlite3.connect(data / "operator.db")
+    db = sqlite3.connect(data / "runs" / f"drill-{name}" / "operator.db")     # each run has its own store
     db.row_factory = sqlite3.Row
     events = [dict(r) for r in db.execute("SELECT event_id AS id, done_at FROM events")]
     recovered = db.execute("SELECT COUNT(*) FROM traces WHERE step='recovered'").fetchone()[0]

@@ -1,0 +1,5 @@
+E       AssertionError: run 2 placed its own order
+E       assert 1 == (1 + 1)
+E        +  where 1 = len([{'tool': 'crm_submit_delivery_order', 'order': 'pilot-p1_cto', 'lead': 'p1', 'product': 'product-a', ...}])
+E        +    where [{'tool': 'crm_submit_delivery_order', 'order': 'pilot-p1_cto', 'lead': 'p1', 'product': 'product-a', ...}] = writes('crm_submit_delivery_order', lead='p1')
+1 failed, 1 passed, 17 warnings in 4.85s

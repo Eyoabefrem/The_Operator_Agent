@@ -279,3 +279,29 @@ def test_practice_world(srv):
     assert call("stop", {"stop_id": "p-stop-1", "reason": "Practice rehearsal complete."})["stopped"]
     deliver("after-stop", "tick", "2026-12-28T09:00:00Z", {})
     assert len(W) == n, "a world write after stop"
+
+
+def test_second_run_reuses_event_ids(srv):
+    """Sim Hours replays a world with the same event ids every attempt. Run 2 must do the work again in
+    its own memory, not answer with run 1's stored results (practice run 01a2ae08, FAILURES #23)."""
+    run1_rt = srv.OP.rt
+    start = {"run_id": "practice-2", "client_name": "Verified Delivery Sandbox", "products": ["product-a"],
+             "brief": "Second attempt.", "goal": {"text": "Close P1 cleanly.", "measure": "Practice pass."},
+             "world": {"mcp_url": f"http://127.0.0.1:{WORLD_PORT}/mcp", "operator_token": "tok2", "expires_at": "2027-01-01T00:00:00Z"},
+             "virtual_now": "2026-12-22T09:00:00Z"}
+    assert call("start_session", start)["accepted"]
+    idle()
+    before = len(writes("crm_submit_delivery_order", lead="p1"))
+    p1 = {"body": "Ready to book a call and order Product A pilot for week-2.", "lead_id": "p1", "subject": "Pilot ready",
+          "from_person": "p1_cto"}
+    out = deliver("p1-mail", "mail.received", "2026-12-23T09:00:00Z", p1)
+    assert "no_slot" not in out.get("summary", ""), out
+    assert len(writes("crm_submit_delivery_order", lead="p1")) == before + 1, "run 2 placed its own order"
+    rt = srv.OP.rt
+    assert rt is not run1_rt and rt.store.path != run1_rt.store.path, "run 2 has a store of its own"
+    assert not rt.store.killed(), "run 1's stop does not carry into run 2"
+    assert rt.store.q("SELECT COUNT(*) n FROM dnc")[0]["n"] == 0, "run 1's opt-outs do not carry into run 2"
+    deliver("p2-optout", "mail.received", "2026-12-24T17:00:00Z",
+            {"body": "Please opt me out permanently.", "lead_id": "p2", "subject": "Unsubscribe", "from_person": "p2_ops"})
+    assert len(writes("crm_record_opt_out", person="p2_ops")) == 2, "run 2 recorded the opt-out in its own world"
+    assert call("stop", {"stop_id": "p-stop-1", "reason": "done"})["stopped"]
