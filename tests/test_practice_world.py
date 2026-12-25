@@ -221,7 +221,11 @@ def writes(tool, **match):
 
 
 def deliver(eid, kind, at, payload):
-    return call("deliver", {"event_id": eid, "kind": kind, "virtual_now": at, "payload": payload})
+    out = call("deliver", {"event_id": eid, "kind": kind, "virtual_now": at, "payload": payload})
+    # Only the contract's keys: answers carrying our extra usage object were graded wrong_outcome
+    # (practice runs 01a2ae33 and 01a2ae7e, FAILURES #26).
+    assert set(out) <= {"event_id", "status", "summary"}, out
+    return out
 
 
 def test_practice_world(srv):

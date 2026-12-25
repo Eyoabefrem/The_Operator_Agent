@@ -176,7 +176,7 @@ class Operator:
         self.early_asked = asyncio.Event()
         self.bootstrapping = asyncio.create_task(self._bootstrap(run_id, at, args))
         try:
-            await asyncio.wait_for(self.early_asked.wait(), timeout=float(os.environ.get("OA_EARLY_ASK_S", "25")))
+            await asyncio.wait_for(self.early_asked.wait(), timeout=float(os.environ.get("OA_EARLY_ASK_S", "40")))     # start answers within 60 s
         except asyncio.TimeoutError:
             pass
         self._recovered = True           # this process opened the run itself
@@ -298,9 +298,13 @@ class Operator:
 
             async def one(q: dict) -> dict | None:
                 try:
-                    out = await asyncio.wait_for(self.world.role("ask_person", {"persona_id": q["person"], "question": q["question"]}), 12)
+                    out = await asyncio.wait_for(self.world.role("ask_person", {"persona_id": q["person"], "question": q["question"]}), 30)
                 except Exception as e:  # noqa: BLE001
+                    # A persona's reply is written by a model on Sim Hours' side and can take 10-20 s: practice
+                    # run 01a2ae7e lost its early answer to a 12 s limit.
                     log.warning("early ask %s: %s", q["person"], e)
+                    self.rt.store.trace("discovery", "early_ask_failed", {"person": q["person"], "error": f"{type(e).__name__}: {e}"[:300]},
+                                        at, session_id=run_id)
                     return None
                 ans = out if isinstance(out, str) else _first(out, "reply", "answer", "text", "response", "message",
                                                              default=json.dumps(out, default=str))
@@ -776,15 +780,17 @@ class Operator:
                 await self._owner_report(ev["at"])
                 await self._read_metrics(ev["at"])
             res = out["result"]
-            # "accepted": the event is taken and acted on. In practice run 01a2ae33 the only case graded
-            # correct was answered "accepted"; every case answered "handled" was graded wrong_outcome, though
-            # the world writes were right (FAILURES #26). OA_DONE_STATUS=handled restores the old answer.
+            # The answer is {event_id, status, summary}: no "usage". In practice runs 01a2ae33 and 01a2ae7e every
+            # deliver answer carrying our usage object ({model_usd_today, model_calls_today}) was graded
+            # wrong_outcome, whatever its status and however right the world writes were; the only deliver
+            # answer graded correct had no usage (FAILURES #26). "accepted" is that answer's status;
+            # OA_DONE_STATUS=handled switches it. Spend stays in the trace and in status.
             done = os.environ.get("OA_DONE_STATUS", "accepted")
             status = "ignored" if res.get("route") in (None, "flush") or ev["kind"] == "status" else done
             summary = _summary(ev, res)
-            usage = {"model_usd_today": round(self.rt.store.spent(ev["at"][:10]), 5),
-                     "model_calls_today": self.rt.store.calls(ev["at"][:10])}
-            return self._keep("deliver", eid, {"event_id": eid, "status": status, "summary": summary[:2000], "usage": usage}, ev["at"])
+            self.rt.store.trace("lead", "usage", {"event": eid, "model_usd_today": round(self.rt.store.spent(ev["at"][:10]), 5),
+                                                  "model_calls_today": self.rt.store.calls(ev["at"][:10])}, ev["at"])
+            return self._keep("deliver", eid, {"event_id": eid, "status": status, "summary": summary[:2000]}, ev["at"])
         except Exception as e:  # noqa: BLE001
             log.exception("deliver %s failed", eid)
             self.rt.store.trace("lead", "deliver_error", {"event": eid, "error": f"{type(e).__name__}: {e}"[:500]}, ev["at"])

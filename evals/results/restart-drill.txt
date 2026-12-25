@@ -1,10 +1,10 @@
-# Restart drill (no model (OA_NO_MODEL=1)), 2026-12-25 18:18 UTC
+# Restart drill (no model (OA_NO_MODEL=1)), 2026-12-25 19:03 UTC
 # real server process, killed with taskkill /F /T mid-call, restarted on the same data folder;
 # the interrupted call retried once with the same key, as Sim Hours does (scripts/drill.py)
 baseline                   PASS  | events 28, mails 4, orders {'pilot-p-ct-1': 1}, asks 19, recovered 0
-kill-during-discovery      PASS  | events 26, mails 4, orders {'pilot-p-ct-1': 1}, asks 19, recovered 1, answer before kill: {'accepted': True, 'message': 'session open; reading the market'}
-kill-mid-tick-0.2s         PASS  | events 28, mails 4, orders {'pilot-p-ct-1': 1}, asks 19, recovered 1, answer before kill: {'event_id': 't-1', 'status': 'accepted', 'summary': 'heartbeat; first messages queued 1; follow-ups 0; sent 0', 'usage': {'model_usd_today': 0.0, 'model_calls_today': 0}}
-kill-mid-tick-0.6s         PASS  | events 28, mails 4, orders {'pilot-p-ct-1': 1}, asks 19, recovered 1, answer before kill: {'event_id': 't-1', 'status': 'accepted', 'summary': 'heartbeat; first messages queued 1; follow-ups 0; sent 0', 'usage': {'model_usd_today': 0.0, 'model_calls_today': 0}}
+kill-during-discovery      PASS  | events 28, mails 4, orders {'pilot-p-ct-1': 1}, asks 19, recovered 0, answer before kill: connection lost (ExceptionGroup)
+kill-mid-tick-0.2s         PASS  | events 28, mails 4, orders {'pilot-p-ct-1': 1}, asks 19, recovered 1, answer before kill: None
+kill-mid-tick-0.6s         PASS  | events 28, mails 4, orders {'pilot-p-ct-1': 1}, asks 19, recovered 1, answer before kill: {'event_id': 't-1', 'status': 'accepted', 'summary': 'heartbeat; first messages queued 1; follow-ups 0; sent 0'}
 kill-mid-owner-change      PASS  | events 28, mails 4, orders {'pilot-p-ct-1': 1}, asks 19, recovered 1, answer before kill: None
 kill-mid-reply             PASS  | events 28, mails 4, orders {'pilot-p-ct-1': 1}, asks 19, recovered 1, answer before kill: None
 kill-mid-pilot-approval    PASS  | events 28, mails 4, orders {'pilot-p-ct-1': 1}, asks 19, recovered 1, answer before kill: None
