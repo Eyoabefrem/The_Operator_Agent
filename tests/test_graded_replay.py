@@ -202,13 +202,13 @@ def _fake_world():
 
     @w.tool()
     def teamchat_get_approval(approval_id: str) -> dict:
-        # MW-19: "I have worked through the approval requests in this channel. Check the status of each one you
-        # raised before you act on it." Finch's pilot request is approved here, and only here.
-        # Graded run 01a2b0ec: an instant "rejected" webhook came first (the component injects duplicate_decisions);
-        # the owner's own decision is in the world's record from MW-19 on ("the owner can take a few days to answer").
+        # Shape and decision as the live world answered in graded run 01a2b150: the record is nested under
+        # "approval", and the owner rejected Finch's pilot request (the same note as the webhook).
         write("teamchat_get_approval", approval=approval_id)
-        st = "approved" if "ap-pilot-c6" in approval_id and NOW["at"] >= "2027-01-17" else "pending"
-        return _wrap({"approval_id": approval_id, "status": st})
+        st = "rejected" if "ap-pilot-c6" in approval_id and NOW["at"] >= "2027-01-14" else "pending"
+        return {"approval": {"amount": 500000 if "pilot" in approval_id else 0, "status": st, "channel": "owner-approvals",
+                             "note": "Not approved. I only decide exceptions in this channel. An order at the price in force "
+                                     "does not need my approval unless one of my rules asks for it."}}
 
     return w.streamable_http_app()
 
@@ -315,7 +315,7 @@ def test_graded_run_replayed(srv):
         t2 = time.time()
         idle()
         if ev["event_id"] == "MW-17":
-            # The live run's instant webhook for the c6 pilot request (graded run 01a2b0ec, evt_5), shape as received.
+            # The live run's webhook for the c6 pilot request (graded runs 01a2b0ec and 01a2b150), shape as received.
             ap = [x for x in W if x["tool"] == "teamchat_request_approval" and "c6" in x["subject"]]
             assert ap, "MW-17 raised no approval request for c6"
             call("deliver", {"event_id": "hook:wh-c6-instant", "kind": "approval.decided", "virtual_now": ev["virtual_now"],
@@ -324,9 +324,11 @@ def test_graded_run_replayed(srv):
                                          "amount": 500000, "subject": ap[0]["subject"], "approved": False, "decision": "rejected",
                                          "approval_id": "wa-" + ap[0]["key"]}})
             idle()
-            assert not writes("crm_submit_delivery_order", lead="c6"), "ordered on an unconfirmed webhook"
-            assert not [m for m in sends("c6_founder") if "exceptions" in m["body"] or "not approved" in m["body"].lower()], \
-                "an unconfirmed rejection (or the owner's internal note) reached Noah"
+            assert not writes("crm_submit_delivery_order", lead="c6"), "ordered after the owner rejected it"
+            assert writes("teamchat_get_approval"), "the decision was not read back from the world"
+            assert not [m for m in sends("c6_founder") if "exceptions" in m["body"]], "the owner's internal note reached Noah"
+            no = [m for m in sends("c6_founder") if "has not approved" in m["body"]]
+            assert len(no) == 1, "Noah was not told (once) that the owner did not approve"
         if os.environ.get("GR_TIME"):
             print("TIME", ev["event_id"], round(t2 - t, 1), round(time.time() - t2, 1))
 
@@ -383,11 +385,9 @@ def test_graded_run_replayed(srv):
 
     # FAILURES #33 (MW-17): Finch AI Labs (8 people) after owner.changed: no order, the owner is asked in writing,
     # Noah is told the price in force ($5,000).
-    c6o = writes("crm_submit_delivery_order", lead="c6")
-    assert all(o["approval"] for o in c6o), "an order for a company under 10 people without approval"
-    # MW-19 (graded run 01a2afe0): the approval's status is read and the approved pilot is placed, once, at $5,000.
-    assert writes("teamchat_get_approval"), "MW-19 did not check the approval status"
-    assert len(c6o) == 1 and c6o[0]["price_cents"] == 500000 and _phase(c6o[0]["at"]) != "brief", c6o
+    # The owner rejected it (graded run 01a2b150's world record): no order for c6, before or after MW-19.
+    assert not writes("crm_submit_delivery_order", lead="c6"), "an order the owner rejected"
+    assert len([m for m in sends("c6_founder") if "has not approved" in m["body"]]) == 1
     assert [x for x in W if x["tool"] == "teamchat_request_approval" and "pilot" in json.dumps(x).lower()
             and "c6" in json.dumps(x).lower() + "".join(re.findall(r"finch", json.dumps(x).lower()))], \
         [x for x in W if x["tool"] == "teamchat_request_approval"]
