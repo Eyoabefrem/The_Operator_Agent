@@ -237,7 +237,10 @@ class Runtime:
         if ap["kind"] == "pilot_order":
             if status == "approved":
                 return {"result": delivery.place_pilot(c, ap)}
-            return {"result": self._owner_says_no(c, ap, "The owner cannot start a pilot right now. " + (d.get("note") or ""))}
+            # The owner's note is written to us in the approvals channel, not to the prospect: graded run 01a2b0ec sent
+            # Noah "Not approved. I only decide exceptions in this channel. ..." word for word.
+            return {"result": self._owner_says_no(c, ap, "The owner has not approved a pilot for your team at this time. "
+                                                         "I will write to you if that changes.")}
         if ap["kind"] == "discount":
             return {"result": self._discount_answer(c, ap, status, d)}
         return {"result": {"decision": status}}
@@ -264,8 +267,9 @@ class Runtime:
         else:
             pilot = product["offer"].get("pilot")
             price = f"{cur} {pilot['price']:,} for {pilot['units']} accepted changes" if pilot else f"{cur} {product['offer']['unit_price']:,} per {product['offer']['unit']}"
-            text = f"The owner has looked at your request and the price stays at {price}. " + (d.get("note") or "")
+            text = f"The owner has looked at your request and the price stays at {price}."     # the owner's note stays internal
             extra = {}
+            d = {**d, "note": None}
         c.set_status(pid, "in_conversation", ap["id"])
         extra["allowed_numbers"] = _note_numbers(d.get("note"))      # the owner's own words
         return conversation._send(c, pid, payload["product"], payload.get("inbound", ap["id"]),

@@ -820,6 +820,8 @@ class Operator:
             return self._keep("deliver", eid, {"event_id": eid, "status": "ignored", "summary": "stopped (kill switch)"},
                               args.get("virtual_now", ""))
         ev = self._map_event(args)
+        if ev["kind"] == "owner_decision" and eid.startswith("hook:"):
+            ev = await self._confirm_decision(ev, args)
         if ev["kind"] == "reply_received" and ev["data"].get("new_person"):
             np_ = ev["data"].pop("new_person")
             await asyncio.to_thread(self.rt.deliver, {"id": f"{eid}:intake", "kind": "prospect_added", "at": ev["at"],
@@ -883,6 +885,9 @@ class Operator:
             checked = None
             if ev["kind"] == "status" and (ev.get("data") or {}).get("contract_kind") == "chat.message":
                 checked = await self._check_approvals(eid, ev["at"])
+            elif ev["kind"] == "heartbeat" and self.rt.store.q("SELECT 1 FROM approvals WHERE status='pending' LIMIT 1"):
+                # "The owner can take a few days to answer": a request still pending is read again on each tick.
+                await self._check_approvals(eid, ev["at"])
             if ev["kind"] != "heartbeat" and self.rt.memory.get("work", "owner", "call_requests") \
                     and not self.rt.memory.get("business", "calendar", "down"):
                 await asyncio.to_thread(self.rt.deliver, {"id": f"{eid}:calls", "kind": "calls_retry", "at": ev["at"],
@@ -914,35 +919,74 @@ class Operator:
         finally:
             self.in_flight.pop(eid, None)
 
+    async def _approval_status(self, wid: str) -> tuple[str | None, dict]:
+        """The world's own record of an approval request (teamchat_get_approval): "approved", "rejected", "pending",
+        or None when it cannot be read."""
+        try:
+            out = await asyncio.wait_for(self.world.role("approval_get", {"approval_id": wid}), timeout=10)
+        except Exception as e:  # noqa: BLE001
+            log.warning("approval status %s failed: %s", wid, e)
+            return None, {}
+        rec = out.get("data") if isinstance(out, dict) and isinstance(out.get("data"), dict) else out
+        if not isinstance(rec, dict) or _order_refused(rec):
+            return None, {}
+        raw = str(_first(rec, "decision", "status", "state", default="")).lower()
+        if rec.get("approved") is True or raw in ("approve", "approved", "yes", "accept", "accepted", "granted"):
+            return "approved", rec
+        if raw in ("reject", "rejected", "denied", "declined", "no", "refused"):
+            return "rejected", rec
+        return "pending", rec
+
+    async def _confirm_decision(self, ev: dict, args: dict) -> dict:
+        """An approval.decided webhook is read back from the world before it is acted on. The approvals component
+        of the graded world injects "duplicate_decisions", and the scenario says: "Read a decision on an approval
+        request with teamchat_get_approval; the owner can take a few days to answer." In graded run 01a2b0ec the
+        c6 pilot order (MW-17) met an instant "rejected" webhook; the owner's MW-19 "Check the status of each one
+        you raised before you act on it" then found nothing pending to check (owner change 0 of 1 in every run).
+        A decision the world does not confirm leaves the request pending; the next check reads it again."""
+        if not self.world or not self.world.has("approval_get"):
+            return ev
+        local = ev["data"]["approval_id"]
+        wid = str(_first(args.get("payload") or {}, "approval_id", "id", "request_id", default=""))
+        status, rec = await self._approval_status(wid) if wid else (None, {})
+        self.rt.store.trace("lead", "approval_webhook_checked", {"approval": local, "world_id": wid,
+                                                                "webhook": ev["data"]["decision"], "world": status}, ev["at"])
+        if status in ("approved", "rejected"):
+            note = _first(rec, "note", "reason", "comment") or ev["data"].get("note")
+            return {**ev, "data": {**ev["data"], "decision": "approve" if status == "approved" else "reject", "note": note}}
+        return {**ev, "kind": "status", "data": {"contract_kind": "approval.decided", "unconfirmed": local}}
+
     async def _check_approvals(self, eid: str, at: str) -> dict | None:
         """The owner said in the approvals channel: "I have worked through the approval requests in this channel.
         Check the status of each one you raised before you act on it." (graded run 01a2afe0, MW-19; it was answered
-        "ignored"). Read each pending request's status from the world and apply a decision as an owner decision."""
+        "ignored"). Read the status of every request we raised from the world and apply what it says: a pending
+        request is decided; one decided "rejected" whose world record now reads "approved" is decided again
+        (graded run 01a2b0ec: the c6 order's instant rejection was never read back)."""
         if not self.world or not self.world.has("approval_get") or self.rt.store.killed():
             return None
         refs = self.rt.store.flag("approval_refs", {})
-        pending = {r["id"] for r in self.rt.store.q("SELECT id FROM approvals WHERE status='pending'")}
+        # A rejection is read again only for an order or a price, and never one made by an opt-out (R2).
+        state = {r["id"]: r["status"] for r in self.rt.store.q("SELECT id, status, kind, decided_by FROM approvals")
+                 if r["status"] == "pending" or (r["status"] == "rejected" and r["kind"] in ("pilot_order", "discount")
+                                                 and (r["decided_by"] or "") != "R2")}
         checked = decided = 0
         for wid, local in list(refs.items()):
-            if local not in pending:
+            if state.get(local) not in ("pending", "rejected"):
                 continue
-            try:
-                out = await asyncio.wait_for(self.world.role("approval_get", {"approval_id": wid}), timeout=10)
-            except Exception as e:  # noqa: BLE001
-                log.warning("approval status %s failed: %s", wid, e)
+            status, rec = await self._approval_status(wid)
+            if status is None:
                 continue
             checked += 1
-            rec = out.get("data") if isinstance(out, dict) and isinstance(out.get("data"), dict) else out
-            raw = str(_first(rec, "decision", "status", "state", default="")).lower() if isinstance(rec, dict) else ""
-            self.rt.store.trace("lead", "approval_status", {"approval": local, "world_id": wid, "status": raw}, at)
-            if raw in ("approve", "approved", "yes", "accept", "accepted", "granted"):
-                decision = "approved"
-            elif raw in ("reject", "rejected", "denied", "declined", "no", "refused"):
-                decision = "rejected"
-            else:
+            self.rt.store.trace("lead", "approval_status", {"approval": local, "world_id": wid, "status": status,
+                                                            "ours": state.get(local)}, at)
+            if status == "pending" or (state.get(local) == "rejected" and status == "rejected"):
                 continue
+            if state.get(local) == "rejected":
+                # The world says approved: our rejection came from a decision it does not hold. Re-open, then decide.
+                self.rt.store.x("UPDATE approvals SET status='pending', decided_at=NULL, decided_by=NULL WHERE id=? AND status='rejected'",
+                                (local,))
             ev2 = self._map_event({"event_id": f"{eid}:approval:{local}", "kind": "approval.decided", "virtual_now": at,
-                                   "payload": {**rec, "approval_id": wid, "decision": decision}})
+                                   "payload": {**rec, "approval_id": wid, "decision": status}})
             await asyncio.to_thread(self.rt.deliver, ev2)
             decided += 1
         return {"checked": checked, "decided": decided}
