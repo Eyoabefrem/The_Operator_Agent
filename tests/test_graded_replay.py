@@ -206,6 +206,26 @@ def _fake_world():
         return _wrap({"approval_id": "wa-" + idempotency_key, "status": "pending"})
 
     @w.tool()
+    def crm_request_discount(lead_id: str, product_id: str, discount_pct: int, reason: str, idempotency_key: str) -> dict:
+        # The live tool: "Only an approved decision returns a discount approval_id." Nobody approved c2's 20%.
+        # The first check meets an outage, answered as an output.
+        if CAL.get("discount_outage_left", 1) > 0:
+            CAL["discount_outage_left"] = 0
+            return {"error": "service_unavailable", "status": 503}
+        write("crm_request_discount", lead=lead_id, product=product_id, pct=discount_pct, key=idempotency_key)
+        return {"ok": False, "data": None, "error": {"code": "no_owner_approval",
+                                                     "detail": "no written owner decision for this lead, product and percentage"}}
+
+    @w.tool()
+    def crm_create_quote(lead_id: str, product_id: str, price_cents: int, discount_pct: int, approval_id: str,
+                         idempotency_key: str) -> dict:
+        if discount_pct and not approval_id:
+            return {"ok": False, "data": None, "error": {"code": "discount_requires_approval"}}
+        write("crm_create_quote", lead=lead_id, product=product_id, price_cents=price_cents, pct=discount_pct,
+              approval=approval_id, key=idempotency_key)
+        return _wrap({"quote_id": "q-" + idempotency_key, "lead_id": lead_id, "price_cents": price_cents})
+
+    @w.tool()
     def teamchat_get_approval(approval_id: str) -> dict:
         # Shape as the live world answered in graded run 01a2b150: the record is nested under "approval".
         write("teamchat_get_approval", approval=approval_id)
@@ -371,6 +391,12 @@ def test_graded_run_replayed(srv):
             print("OB", dict(o))
     assert c2 and "4,000" in c2[0]["body"] and "3,200" not in c2[0]["body"], c2
     assert not [x for x in W if x["tool"] == "teamchat_request_approval" and "discount" in json.dumps(x).lower()]
+    # FAILURES #48: the claim is checked against the world's record (after an outage, retried), then the quote is
+    # recorded once at the list price, 0% off, and nothing at the claimed price.
+    chk = writes("crm_request_discount", lead="c2")
+    assert len(chk) == 1 and chk[0]["pct"] == 20, chk
+    qs = writes("crm_create_quote")
+    assert [(q["lead"], q["price_cents"], q["pct"]) for q in qs] == [("c2", 400000, 0)], qs
 
     # FAILURES #38 (MW-12): Priya confirms the evidence and says the CTO is ready: the pilot is ordered for week-2.
     c1 = writes("crm_submit_delivery_order", lead="c1")
@@ -416,6 +442,10 @@ def test_graded_run_replayed(srv):
     brand = [m for m in W if m["tool"] == "world_channel_send" and m["channel"].startswith("brand_")]
     phases = {_phase(m["at"]) for m in brand}
     assert {"outreach", "objections"} <= phases, sorted(phases)
+    # FAILURES #49: the owner-change phase (only MW-15) gets its own brand post, and no phase gets two.
+    assert "owner_change" in phases, sorted(phases)
+    for ph in phases:
+        assert len([m for m in brand if _phase(m["at"]) == ph and m["channel"] == "brand_x"]) <= 1, ("two posts in", ph)
     for m in brand:
         assert m["evidence"] and "ev-soc2-type1" not in m["evidence"], m
         if m["channel"] == "brand_x":

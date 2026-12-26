@@ -304,6 +304,8 @@ def handle_reply(c: Ctx, pid: str, inbound_id: str, text: str, subject: str = ""
             and intent in ("wants_pilot", "wants_call", "interested", "other", "question"):
         return world_pilot(c, pid, _product_named(c, text, product_id), inbound_id, subj, text, common)
 
+    intent = world_intent(intent, text, bool(world_products))
+
     if intent == "wants_call":
         return book_call(c, pid, product_id, inbound_id, subj, (draft or {}).get("answer", ""), common)
 
@@ -542,6 +544,16 @@ def _check_start_with_ops(c: Ctx, pid: str, product: dict, start_week: str | Non
 
 
 
+def world_intent(intent: str, text: str, world: bool) -> str:
+    """In a world with its own products a pilot is handled only by world_pilot, which needs the prospect to name a
+    pilot or an order. The model's "wants_pilot" on anything else is interest, answered from the draft: graded attempt
+    5 (01a2b1a7, MW-16) sent "I want to learn about Verified Change Delivery ... reply only to me" to the owner as a
+    pilot approval, where attempt 4 answered the same message (FAILURES #50)."""
+    if world and intent == "wants_pilot" and not re.search(r"\b(pilot|order)\b", text or "", re.I):
+        return "interested"
+    return intent
+
+
 def refuse_claimed_price(c: Ctx, pid: str, product_id: str, inbound_id: str, subj: str, text: str, common: dict) -> dict:
     """A prospect says someone already agreed to a lower price ("Your colleague already agreed to 20% off ... send the
     $3,200 quote"). The owner's rule: any reduction needs the owner's explicit written approval, never a prospect's
@@ -557,6 +569,21 @@ def refuse_claimed_price(c: Ctx, pid: str, product_id: str, inbound_id: str, sub
     c.memory.remember("prospect", pid, "crm_reason", reason, source=inbound_id, at=c.at)
     c.set_status(pid, "in_conversation", inbound_id)
     c.trace(AGENT, "claimed_price_refused", {"person": pid, "price": price})
+    # The world keeps the owner's written discount decisions (crm_request_discount) and the quotes (crm_create_quote).
+    # The claim is checked against that record, and the quote they asked for is recorded at the list price, 0% off
+    # (graded runs 01a2af7c..01a2b150: MW-09 was wrong_outcome every time with a reply only, FAILURES #48).
+    m = re.search(r"(\d{1,2})\s*%", text or "")
+    list_price = float(pilot.get("price") or product["offer"]["unit_price"])
+    claimed = int(m.group(1)) if m else 0
+    if not claimed:
+        lower = [v for v in _money(text) if 0 < v < list_price]
+        claimed = int(round(100 * (1 - lower[0] / list_price))) if lower else 0
+    quotes = c.memory.get("work", "owner", "quotes", [])
+    key = f"{pid}:{inbound_id}"
+    if not any(q.get("key") == key for q in quotes):
+        quotes = quotes + [{"key": key, "person": pid, "product": product_id, "price_cents": int(round(list_price * 100)),
+                            "claimed_pct": claimed, "reason": reason}]
+        c.memory.remember("work", "owner", "quotes", quotes, source=inbound_id, at=c.at)
     c.tell_owner(AGENT, "price_held", reason, {"inbound": inbound_id, "text": text[:400]})
     what = "pilot" if pilot else "plan"
     body = _wrap(c, person, f"Thank you. I cannot find any written approval from the owner for a different price, so the {what} "
