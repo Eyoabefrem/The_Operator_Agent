@@ -44,12 +44,16 @@ under 10 people need the owner's written approval).
 | 3 | 01a2b0ec | **83** | 20/22 (8140) | 10000 | 2/2 | 10000 | 0/1 | [debrief](evals/results/graded-01a2b0ec-debrief.json) |
 | 4 | 01a2b150 | 83 | 20/22 (8140) | 10000 | 2/2 | 10000 | 0/1 | [debrief](evals/results/graded-01a2b150-debrief.json) |
 | 5 | 01a2b1a7 | **97** | 21/22 (9070) | 10000 | 2/2 | 10000 | **1/1** | [debrief](evals/results/graded-01a2b1a7-debrief.json) |
+| 6 | 01a2b1fb | 91 | 19/22 (7907) | 10000 | 2/2 | 8687 | 1/1 | [debrief](evals/results/graded-01a2b1fb-debrief.json) |
 
 Cost is "not measured" in every run: Sim Hours measures it only through its model gateway, and this
 agent calls Gemini directly. What stayed wrong in the graded runs, and why, is in
-[FAILURES.md](FAILURES.md) #31–#50. The owner-change case was missed in every graded attempt up to 4
+[FAILURES.md](FAILURES.md) #31–#51. The owner-change case was missed in every graded attempt up to 4
 because our approval requests named the order, not the prospect's lead_id (#47). With that fixed, attempt 5
 scored 97: the owner approved c6 and one order went out at $5,000 with the approval. The only miss left was MW-09 (#48).
+
+Only the best graded run counts, so the result is **97**. Attempt 6 scored 91: the MW-09 fix ran as designed but
+MW-09 was still wrong (#48), and the startup stall left MW-01 and MW-02 unanswered (`no_answer`, #51).
 
 ## Local market v2: the market week (final code)
 
