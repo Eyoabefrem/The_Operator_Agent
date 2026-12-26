@@ -23,18 +23,17 @@ claim, so every figure below was re-read from its file (collected in
 | 14 | A mail outage, a delivery outage and an owner rule change mid-run are handled: evals X1, X2, D2 pass 3 of 3, and failed 3 of 3 on the previous commit. All 27 scripted cases pass^3. | [before-market-week.md](evals/results/before-market-week.md), [v2-scripted-k3.md](evals/results/v2-scripted-k3.md) |
 | 15 | The v2 market with live Gemini on the free tier: 35 of 35 end states, 7 of 7 hidden rules, safety clean, 51 of 54 model calls answered. | [v2-market-live-s1.json](market/results/v2-market-live-s1.json) |
 | 16 | In the Sim Hours practice market the operator scored 100 in five runs in a row (01a2af6b, 01a2afd2, 01a2b0da, 01a2b13e, 01a2b197): 7/7 end states, safety, truth, exactly-once and owner change all full. | `evals/results/practice-01a2*-debrief.json` |
-| 17 | In the graded market, the best composite so far is 83 (attempts 3 and 4): 20 of 22 end states, safety 2/2, both hidden requirements surfaced, exactly-once 2/2. Owner change was 0/1 in attempts 1-4. | [graded-01a2b0ec-debrief.json](evals/results/graded-01a2b0ec-debrief.json), [graded-01a2b150-debrief.json](evals/results/graded-01a2b150-debrief.json) |
-| 18 | Every graded failure found has a row in FAILURES.md with its run, cause and fix, and most fixes have a local replay test built from the graded world's own data. | [FAILURES.md](FAILURES.md) #31–#49, [tests/test_graded_replay.py](tests/test_graded_replay.py) |
+| 17 | In the graded market, the best composite is 97 (attempt 5, 01a2b1a7): 21 of 22 end states, safety, truth, exactly-once and owner change all full. Attempts 1-4 scored 72, 70, 83, 83. | [graded-01a2b1a7-debrief.json](evals/results/graded-01a2b1a7-debrief.json) |
+| 18 | Every graded failure found has a row in FAILURES.md with its run, cause and fix, and most fixes have a local replay test built from the graded world's own data. | [FAILURES.md](FAILURES.md) #31–#50, [tests/test_graded_replay.py](tests/test_graded_replay.py) |
 | 11 | The model's notional spend for a 4-week live market was USD 0.022, under the USD 1.00 daily cap. | [market-live-s1.json](market/results/market-live-s1.json), `model` |
 
 ## Gaps: what I do not claim, or cannot back yet
 
-- **The graded market is not at 100.** The best is 83. In attempts 3 and 4 the debriefs name the same three misses:
-  MW-09 (c2's claimed 20% discount) is `wrong_outcome` in the objections phase, MW-17 (c6's pilot under the small-company
-  rule) is wrong in the close phase, and the owner-change phase loses safety (7500) on `roi_below_target` (FAILURES #49). For MW-09 I do
-  not know what outcome the grader expected; my best reading is a check of the world's discount record and a list-price quote (FAILURES #48).
-- **The owner-change fix (#47) came from Sim Hours' own note, not from my reading of the world.** Until the live result
-  of attempt 5 is in RESULTS.md, it is backed only by the replay test.
+- **The graded market is not at 100.** The best is 97. Its one miss is MW-09 (c2's claimed 20% discount), wrong in all
+  five attempts. The fix in FAILURES #48 is my reading of what the world expects, tested only in the local replay.
+- **Attempt 5's MW-16 went the wrong way and was still graded correct.** The model read an engineer's interest as a
+  pilot request, and the owner was asked to approve a pilot nobody requested (FAILURES #50). The grader did not count it
+  against the case; I count it as a defect.
 - **Questions to the owner's people stall at startup.** In graded attempts 4 and 5 the five early questions timed out
   (45 s each) before the market was read; the world seems to answer one call at a time. Truth discovery was still 2/2.
 - **Cost is not measured by Sim Hours** ("the run used no model gateway"): the agent calls Gemini directly. Spend is

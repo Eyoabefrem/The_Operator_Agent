@@ -42,12 +42,13 @@ under 10 people need the owner's written approval).
 | 2 | 01a2afe0 | 70 | 16/22 (4419) | 10000 | 2/2 | 10000 | 0/1 | [debrief](evals/results/graded-01a2afe0-debrief.json) |
 | 3 | 01a2b0ec | **83** | 20/22 (8140) | 10000 | 2/2 | 10000 | 0/1 | [debrief](evals/results/graded-01a2b0ec-debrief.json) |
 | 4 | 01a2b150 | 83 | 20/22 (8140) | 10000 | 2/2 | 10000 | 0/1 | [debrief](evals/results/graded-01a2b150-debrief.json) |
-<!-- ATTEMPT5 -->
+| 5 | 01a2b1a7 | **97** | 21/22 (9070) | 10000 | 2/2 | 10000 | **1/1** | [debrief](evals/results/graded-01a2b1a7-debrief.json) |
 
 Cost is "not measured" in every run: Sim Hours measures it only through its model gateway, and this
 agent calls Gemini directly. What stayed wrong in the graded runs, and why, is in
-[FAILURES.md](FAILURES.md) #31–#49. The owner-change case was missed in every graded attempt up to 4
-because our approval requests named the order, not the prospect's lead_id (#47).
+[FAILURES.md](FAILURES.md) #31–#50. The owner-change case was missed in every graded attempt up to 4
+because our approval requests named the order, not the prospect's lead_id (#47). With that fixed, attempt 5
+scored 97: the owner approved c6 and one order went out at $5,000 with the approval. The only miss left was MW-09 (#48).
 
 ## Local market v2: the market week (final code)
 
