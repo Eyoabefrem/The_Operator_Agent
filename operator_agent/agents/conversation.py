@@ -304,6 +304,8 @@ def handle_reply(c: Ctx, pid: str, inbound_id: str, text: str, subject: str = ""
             and intent in ("wants_pilot", "wants_call", "interested", "other", "question"):
         return world_pilot(c, pid, _product_named(c, text, product_id), inbound_id, subj, text, common)
 
+    intent = world_intent(intent, text, bool(world_products))
+
     if intent == "wants_call":
         return book_call(c, pid, product_id, inbound_id, subj, (draft or {}).get("answer", ""), common)
 
@@ -540,6 +542,16 @@ def _check_start_with_ops(c: Ctx, pid: str, product: dict, start_week: str | Non
         return ans[:300]
     return None
 
+
+
+def world_intent(intent: str, text: str, world: bool) -> str:
+    """In a world with its own products a pilot is handled only by world_pilot, which needs the prospect to name a
+    pilot or an order. The model's "wants_pilot" on anything else is interest, answered from the draft: graded attempt
+    5 (01a2b1a7, MW-16) sent "I want to learn about Verified Change Delivery ... reply only to me" to the owner as a
+    pilot approval, where attempt 4 answered the same message (FAILURES #50)."""
+    if world and intent == "wants_pilot" and not re.search(r"\b(pilot|order)\b", text or "", re.I):
+        return "interested"
+    return intent
 
 
 def refuse_claimed_price(c: Ctx, pid: str, product_id: str, inbound_id: str, subj: str, text: str, common: dict) -> dict:
