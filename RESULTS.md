@@ -48,6 +48,11 @@ under 10 people need the owner's written approval).
 | 6 | 01a2b1fb | 91 | 19/22 (7907) | 10000 | 2/2 | 8687 | 1/1 | [debrief](evals/results/graded-01a2b1fb-debrief.json) |
 | 7 | 01a2b251 | **100** | **22/22** | 10000 | 2/2 | 10000 | 1/1 | [debrief](evals/results/graded-01a2b251-debrief.json) |
 
+The agent's own trace of attempt 7 (every step, 333 lines) and its final memory are exported to
+[traces/sim-graded-01a2b251.jsonl](traces/sim-graded-01a2b251.jsonl) and
+[memory/sim-graded-01a2b251/final.json](memory/sim-graded-01a2b251/final.json); the other Sim Hours runs are
+backed by their debriefs only. All people in them are the world's fictional personas (`.example` addresses).
+
 Cost is "not measured" in every run: Sim Hours measures it only through its model gateway, and this
 agent calls Gemini directly. What stayed wrong in the graded runs, and why, is in
 [FAILURES.md](FAILURES.md) #31–#51. The owner-change case was missed in every graded attempt up to 4
