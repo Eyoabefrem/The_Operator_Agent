@@ -1344,17 +1344,45 @@ class _WorldFactory:
         # A delivery outage comes back as an output, {"error": "service_unavailable", "status": 503}, not as a raised
         # error (graded run 01a2afe0, MW-12: it was recorded as placed). Retry with the same idempotency key, then raise
         # so the order stays pending and the heartbeat retries it.
+        # A refusal by rule (MW-17: {"error": "small_company_approval_required"}) is not retried: it is raised with
+        # transient=False and the delivery agent asks the owner instead of claiming the order.
         out = None
         for attempt in range(3):
             if attempt:
                 time.sleep(1.5)
             out = asyncio.run_coroutine_threadsafe(self.world.role("delivery", args), self.loop).result(timeout=40)
-            if not _order_refused(out):
+            refused = _order_refused(out)
+            if not refused:
                 break
+            if not _transient(out):
+                raise OrderRefused(_error_code(out), transient=False)
         else:
-            raise WorldToolError(f"delivery refused the order: {json.dumps(out, default=str)[:200]}")
+            raise OrderRefused(_error_code(out), transient=True)
         return {"order_id": order["order_id"], "status": _first(out, "status", default="submitted") if isinstance(out, dict) else "submitted",
                 "world": out}
+
+
+class OrderRefused(WorldToolError):
+    def __init__(self, code: str, *, transient: bool):
+        super().__init__(f"delivery refused the order: {code}")
+        self.code, self.transient = code, transient
+
+
+def _error_code(out) -> str:
+    if not isinstance(out, dict):
+        return str(out)[:200]
+    e = out.get("error")
+    if isinstance(e, dict):
+        e = e.get("code") or e.get("detail") or json.dumps(e, default=str)
+    return str(e or out.get("status"))[:200]
+
+
+def _transient(out) -> bool:
+    st = out.get("status") if isinstance(out, dict) else None
+    st = int(st) if isinstance(st, str) and st.isdigit() else st
+    if isinstance(st, int) and (st >= 500 or st == 429):
+        return True
+    return bool(re.search(r"unavailable|timeout|timed out|rate|try again|overload", _error_code(out), re.I))
 
 
 def _order_refused(out) -> bool:

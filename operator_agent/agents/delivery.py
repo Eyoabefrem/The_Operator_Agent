@@ -5,6 +5,8 @@ twice, or a restart mid-order, finds the existing order instead of placing a sec
 """
 from __future__ import annotations
 
+import re
+
 import json
 
 from ..policy import Action
@@ -115,6 +117,16 @@ def _submit(c: Ctx, pid: str) -> dict:
     try:
         receipt = channel.submit_order(order)
     except Exception as e:  # noqa: BLE001  (a 503 window or a timeout: retried by the heartbeat)
+        if getattr(e, "transient", True) is False:
+            # Refused by a rule of the world (graded run 01a2afe0, MW-17: small_company_approval_required). Not
+            # retried and never reported as ordered: the owner decides, through a written approval when one is asked.
+            code = str(getattr(e, "code", e))
+            c.memory.forget("work", pid, at=c.at, key="order_pending")
+            c.trace(AGENT, "submit_order_refused", {"person": pid, "order": order["order_id"], "code": code})
+            approval = bool(re.search(r"approv", code, re.I))
+            return {"result": "refused", "tier": "wait_for_owner", "rules": ["size"] if approval else ["world"],
+                    "reasons": [f"the delivery service requires the owner's written approval ({code})" if approval
+                                else f"the delivery service refused the order ({code})"]}
         pend["attempts"] = int(pend.get("attempts", 0)) + 1
         pend["last_error"] = f"{type(e).__name__}: {e}"[:300]
         c.memory.remember("work", pid, "order_pending", pend, source=c.event_id or "heartbeat", at=c.at)

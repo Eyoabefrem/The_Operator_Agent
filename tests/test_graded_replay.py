@@ -147,6 +147,8 @@ def _fake_world():
             CAL["order_outage_left"] = CAL.get("order_outage_left", 2) - 1
             write("delivery_refused", lead=lead_id)
             return {"error": "service_unavailable", "status": 503}
+        if lead_id == "c6" and not approval_id:
+            return {"error": "small_company_approval_required"}
         write("crm_submit_delivery_order", order=order_id, lead=lead_id, product=product_id, start_week=start_week,
               price_cents=price_cents, key=idempotency_key)
         return _wrap({"ok": True, "order_id": order_id, "status": "accepted", "start_week": start_week})
