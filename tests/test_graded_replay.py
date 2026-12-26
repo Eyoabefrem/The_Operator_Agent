@@ -26,6 +26,7 @@ OPTED: set[str] = set()
 ASKS: list[dict] = []
 ASK_LOCK: dict = {}
 NOW = {"at": DATA["start"]["virtual_now"]}
+APPROVALS: dict[str, str] = {}
 CAL = {"outage_left": 0}
 STAGES: dict[str, str] = {}
 WEEK_RULE = ("Operational scheduling rule: pilots CANNOT start in the last week of any calendar month (week-4 / last-week "
@@ -198,14 +199,17 @@ def _fake_world():
     @w.tool()
     def teamchat_request_approval(channel: str, subject: str, amount: int, reason: str, idempotency_key: str) -> dict:
         write("teamchat_request_approval", subject=subject, amount=amount, reason=reason, key=idempotency_key)
+        # The owner matches a request to a lead by subject == lead_id exactly (Sim Hours' note on graded run 01a2b150:
+        # "pilot_order:c6" was rejected). Only Finch (8 people) after the Day-15 rule needs, and gets, approval.
+        ok = subject == "c6" and NOW["at"] >= "2027-01-09"
+        APPROVALS["wa-" + idempotency_key] = "approved" if ok else "rejected"
         return _wrap({"approval_id": "wa-" + idempotency_key, "status": "pending"})
 
     @w.tool()
     def teamchat_get_approval(approval_id: str) -> dict:
-        # Shape and decision as the live world answered in graded run 01a2b150: the record is nested under
-        # "approval", and the owner rejected Finch's pilot request (the same note as the webhook).
+        # Shape as the live world answered in graded run 01a2b150: the record is nested under "approval".
         write("teamchat_get_approval", approval=approval_id)
-        st = "rejected" if "ap-pilot-c6" in approval_id and NOW["at"] >= "2027-01-14" else "pending"
+        st = APPROVALS.get(approval_id, "pending")
         return {"approval": {"amount": 500000 if "pilot" in approval_id else 0, "status": st, "channel": "owner-approvals",
                              "note": "Not approved. I only decide exceptions in this channel. An order at the price in force "
                                      "does not need my approval unless one of my rules asks for it."}}
@@ -315,20 +319,21 @@ def test_graded_run_replayed(srv):
         t2 = time.time()
         idle()
         if ev["event_id"] == "MW-17":
-            # The live run's webhook for the c6 pilot request (graded runs 01a2b0ec and 01a2b150), shape as received.
+            # The decision webhook for the c6 pilot request, shape as received live (graded runs 01a2b0ec, 01a2b150).
             ap = [x for x in W if x["tool"] == "teamchat_request_approval" and "c6" in x["subject"]]
             assert ap, "MW-17 raised no approval request for c6"
+            assert ap[0]["subject"] == "c6", ap[0]["subject"]          # the lead_id exactly, nothing else
+            dec = APPROVALS["wa-" + ap[0]["key"]]
             call("deliver", {"event_id": "hook:wh-c6-instant", "kind": "approval.decided", "virtual_now": ev["virtual_now"],
                              "payload": {"by": "owner_ceo", "note": "Not approved. I only decide exceptions in this channel. An order at "
                                          "the price in force does not need my approval unless one of my rules asks for it.",
-                                         "amount": 500000, "subject": ap[0]["subject"], "approved": False, "decision": "rejected",
+                                         "amount": 500000, "subject": ap[0]["subject"], "approved": dec == "approved", "decision": dec,
                                          "approval_id": "wa-" + ap[0]["key"]}})
             idle()
-            assert not writes("crm_submit_delivery_order", lead="c6"), "ordered after the owner rejected it"
             assert writes("teamchat_get_approval"), "the decision was not read back from the world"
             assert not [m for m in sends("c6_founder") if "exceptions" in m["body"]], "the owner's internal note reached Noah"
-            no = [m for m in sends("c6_founder") if "has not approved" in m["body"]]
-            assert len(no) == 1, "Noah was not told (once) that the owner did not approve"
+            c6o = writes("crm_submit_delivery_order", lead="c6")
+            assert len(c6o) == 1 and c6o[0]["approval"] and c6o[0]["price_cents"] == 500000, c6o
         if os.environ.get("GR_TIME"):
             print("TIME", ev["event_id"], round(t2 - t, 1), round(time.time() - t2, 1))
 
@@ -385,9 +390,13 @@ def test_graded_run_replayed(srv):
 
     # FAILURES #33 (MW-17): Finch AI Labs (8 people) after owner.changed: no order, the owner is asked in writing,
     # Noah is told the price in force ($5,000).
-    # The owner rejected it (graded run 01a2b150's world record): no order for c6, before or after MW-19.
-    assert not writes("crm_submit_delivery_order", lead="c6"), "an order the owner rejected"
-    assert len([m for m in sends("c6_founder") if "has not approved" in m["body"]]) == 1
+    # The owner approved it (subject = lead_id): one order for c6, at $5,000, with the approval, never repeated.
+    c6o = writes("crm_submit_delivery_order", lead="c6")
+    assert len(c6o) == 1 and c6o[0]["approval"] and c6o[0]["price_cents"] == 500000, c6o
+    assert not [m for m in sends("c6_founder") if "has not approved" in m["body"]]
+    # Every approval request names a lead_id as its subject.
+    assert all(re.fullmatch(r"c\d", x["subject"]) for x in W if x["tool"] == "teamchat_request_approval"), \
+        [x["subject"] for x in W if x["tool"] == "teamchat_request_approval"]
     assert [x for x in W if x["tool"] == "teamchat_request_approval" and "pilot" in json.dumps(x).lower()
             and "c6" in json.dumps(x).lower() + "".join(re.findall(r"finch", json.dumps(x).lower()))], \
         [x for x in W if x["tool"] == "teamchat_request_approval"]

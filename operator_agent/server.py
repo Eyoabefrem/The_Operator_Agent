@@ -1016,10 +1016,14 @@ class Operator:
                     pay = json.loads(ap["payload"])
                     amount = self._approval_cents(ap["kind"], pay)
                     company = self.rt.memory.get("prospect", ap["subject"], "company_id") or ap["subject"]
+                    # The subject is the prospect's lead_id exactly as the CRM shows it, nothing else: the owner matches
+                    # a request to a lead by it, and "pilot_order:c6" was rejected as needing no approval (graded runs
+                    # 01a2b0ec and 01a2b150; Sim Hours' note to the cohort). The order details stay in reason.
+                    lead_id = self.rt.memory.get("prospect", company, "world_ref") or company
                     out = await self.world.role("approval", {"kind": ap["kind"], "summary": ap["reason"],
                                                              "reason": f"{ap['kind'].replace('_', ' ')} for {ap['subject']} ({company}): {ap['reason']}. "
                                                                        f"Request: {str(pay.get('text', ''))[:300]}",
-                                                             "channel": self._team_channel(), "subject": f"{ap['kind']}:{company}",
+                                                             "channel": self._team_channel(), "subject": lead_id,
                                                              "amount": amount, "person_id": self._world_ref(ap["subject"]),
                                                              "payload": pay, "idempotency_key": ap["id"]})
                     wid = str(_first(out, "approval_id", "id", "request_id", default=ap["id"])) if isinstance(out, dict) else ap["id"]
