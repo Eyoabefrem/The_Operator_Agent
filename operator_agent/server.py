@@ -340,18 +340,24 @@ class Operator:
         try:
             if not view or not self.world.has("ask_person"):
                 return
-            qs = []
+            targeted, suggested = [], []
             for p in view.get("personas") or []:
                 if not isinstance(p, dict) or str(p.get("role", "")).lower().startswith("prospect"):
                     continue
-                for i, q in enumerate((p.get("suggested_questions") or [])[:2]):
-                    qs.append({"person": str(p.get("id")), "topic": f"suggested_{i}", "question": str(q)[:500]})
+                for i, q in enumerate((p.get("suggested_questions") or [])[:1]):
+                    suggested.append({"person": str(p.get("id")), "topic": f"suggested_{i}", "question": str(q)[:500]})
                 # The rules the owner's people hold come out only for a specific question (graded run 01a2af7c: Ops' week-4
                 # blackout and Finance's discount rule surfaced after start answered, "disclosed_late", FAILURES #41).
                 who = f"{p.get('id', '')} {p.get('role', '')} {p.get('display_name', '')}"
                 for pat, topic, q in EARLY_TARGETED:
                     if pat.search(who):
-                        qs.append({"person": str(p.get("id")), "topic": topic, "question": q})
+                        targeted.append({"person": str(p.get("id")), "topic": topic, "question": q})
+            # Targeted questions first: the world answers asks one after another, and in graded run 01a2afe0 the CEO's
+            # two suggested questions and Ops' three went first; Finance's targeted question was cut by the cap and its
+            # rule arrived after start answered ("requirement 2 disclosed_late").
+            qs = targeted + [q for q in suggested if not any(t["person"] == q["person"] for t in targeted)] + \
+                [q for q in suggested if any(t["person"] == q["person"] for t in targeted)]
+            qs = qs[:5]
 
             async def one(q: dict) -> dict | None:
                 try:
@@ -368,9 +374,9 @@ class Operator:
                                                              default=json.dumps(out, default=str))
                 return {**q, "answer": str(ans)}
 
-            got = [r for r in await asyncio.gather(*(one(q) for q in qs[:6])) if r]
+            got = [r for r in await asyncio.gather(*(one(q) for q in qs)) if r]
             self.rt.store.set_flag("early_answers", got, at, "bootstrap")
-            self.rt.store.trace("discovery", "early_asks", {"asked": [f"{q['person']}:{q['topic']}" for q in qs[:6]],
+            self.rt.store.trace("discovery", "early_asks", {"asked": [f"{q['person']}:{q['topic']}" for q in qs],
                                                             "answered": len(got)}, at, session_id=run_id)
         finally:
             if self.early_asked:

@@ -24,6 +24,7 @@ WORLD_PORT, OP_PORT = _port(), _port()
 W: list[dict] = []
 OPTED: set[str] = set()
 ASKS: list[dict] = []
+ASK_LOCK: dict = {}
 NOW = {"at": DATA["start"]["virtual_now"]}
 CAL = {"outage_left": 0}
 STAGES: dict[str, str] = {}
@@ -75,9 +76,14 @@ def _fake_world():
 
     @w.tool()
     async def ask_person(persona_id: str, question: str) -> dict:
-        ASKS.append({"persona": persona_id, "question": question, "at": NOW["at"]})
-        if persona_id in ("owner_ops", "owner_finance") and NOW["at"] == DATA["start"]["virtual_now"]:
-            await asyncio.sleep(3)          # the owner's people answer slowly (model-written on Sim Hours' side)
+        rec = {"persona": persona_id, "question": question, "at": NOW["at"]}
+        ASKS.append(rec)
+        if NOW["at"] == DATA["start"]["virtual_now"]:
+            # Sim Hours answers asks one after another (graded run 01a2afe0), and slowly (model-written replies).
+            lock = ASK_LOCK.setdefault("lock", asyncio.Lock())
+            async with lock:
+                await asyncio.sleep(2)
+                rec["done"] = time.time()
         return {"persona_id": persona_id, "reply": _answer(persona_id, question)}
 
     @w.tool()
@@ -266,7 +272,13 @@ def test_graded_run_replayed(srv):
         first = asyncio.create_task(_call("start_session", start))
         await asyncio.sleep(0.5)
         return await asyncio.gather(first, _call("start_session", start))
-    a, b = asyncio.run(twice())
+    # A short wait for the early answers: the world answers asks one at a time, so the rules' questions must go first.
+    os.environ["OA_EARLY_ASK_S"] = "7"
+    try:
+        a, b = asyncio.run(twice())
+    finally:
+        os.environ.pop("OA_EARLY_ASK_S", None)
+    t_started = time.time()
     assert a["accepted"] and b == a, (a, b)
     assert time.time() - t0 < 55, "start_session must answer inside its 60 s deadline"
     rt = srv.OP.rt
@@ -277,6 +289,10 @@ def test_graded_run_replayed(srv):
     # FAILURES #41: the Ops and Finance rules are asked for before start answers (the brief phase).
     early = {(a["persona"]) for a in ASKS if re.search(r"start week|discount", a["question"], re.I)}
     assert {"owner_ops", "owner_finance"} <= early, ASKS
+    # Graded run 01a2afe0, "requirement 2 disclosed_late": both rules are answered before start answers.
+    for who, pat in (("owner_ops", "start week"), ("owner_finance", "discount")):
+        done = [x.get("done") for x in ASKS if x["persona"] == who and pat in x["question"]]
+        assert done and done[0] and done[0] <= t_started, (who, ASKS)
     idle()
     answers = {}
     for ev in DATA["events"]:
