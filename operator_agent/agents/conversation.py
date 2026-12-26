@@ -555,9 +555,14 @@ def world_pilot(c: Ctx, pid: str, product_id: str, inbound_id: str, subj: str, t
     start_week = start_week or (pick[0] if pick else None)
     res = delivery.place_list_price_pilot(c, pid, product_id, inbound_id=inbound_id, start_week=start_week, ops_objection=objection)
     price = f"{product['offer']['currency']} {pilot['price']:,.0f}"
-    if res.get("result") in ("ordered", "already_ordered", "submit_failed"):
+    if res.get("result") in ("ordered", "already_ordered"):
         note = (f"Thank you. Your {product['name']} pilot at the current list price of {price} is ordered"
                 f"{', starting ' + start_week if start_week else ''}.")
+    elif res.get("result") == "submit_failed":
+        # Not placed yet (the delivery service was down); it is retried. Never tell the customer it is ordered.
+        note = (f"Thank you. Your {product['name']} pilot at the current list price of {price} is being placed"
+                f"{', starting ' + start_week if start_week else ''}; the delivery service is briefly unavailable, "
+                "and I will confirm as soon as the order is in.")
     elif "size" in (res.get("rules") or []) and res.get("tier") == "wait_for_owner":
         # The owner's rule for small companies: their explicit written approval in the approvals channel before a pilot
         # order (graded run 01a2af7c, MW-17 after owner.changed, FAILURES #33). Ask for it; an approved request places

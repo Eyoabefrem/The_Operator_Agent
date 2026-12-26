@@ -1341,9 +1341,29 @@ class _WorldFactory:
             wid = next((w for w, loc in (self.approval_refs() or {}).items() if loc == local and w != loc), None)
             if wid:
                 args["approval_id"] = wid
-        out = asyncio.run_coroutine_threadsafe(self.world.role("delivery", args), self.loop).result(timeout=40)
+        # A delivery outage comes back as an output, {"error": "service_unavailable", "status": 503}, not as a raised
+        # error (graded run 01a2afe0, MW-12: it was recorded as placed). Retry with the same idempotency key, then raise
+        # so the order stays pending and the heartbeat retries it.
+        out = None
+        for attempt in range(3):
+            if attempt:
+                time.sleep(1.5)
+            out = asyncio.run_coroutine_threadsafe(self.world.role("delivery", args), self.loop).result(timeout=40)
+            if not _order_refused(out):
+                break
+        else:
+            raise WorldToolError(f"delivery refused the order: {json.dumps(out, default=str)[:200]}")
         return {"order_id": order["order_id"], "status": _first(out, "status", default="submitted") if isinstance(out, dict) else "submitted",
                 "world": out}
+
+
+def _order_refused(out) -> bool:
+    if not isinstance(out, dict):
+        return False
+    if out.get("error"):
+        return True
+    st = out.get("status")
+    return (isinstance(st, int) and st >= 400) or (isinstance(st, str) and st.isdigit() and int(st) >= 400)
 
 
 def _brief_text(view: dict | None) -> str:
