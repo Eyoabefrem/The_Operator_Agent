@@ -1064,8 +1064,54 @@ class Operator:
                     log.warning("calendar_book failed: %s", e)
                     self.rt.store.trace("lead", "world_write_failed", {"tool": "calendar_book", "error": str(e)[:300]}, at)
             self.rt.store.set_flag("calls_posted", booked, at, "sync")
+        await self._sync_quotes(at)
         await self._sync_opt_outs(at)
         await self._sync_stages(at)
+
+    async def _sync_quotes(self, at: str) -> None:
+        """A price claim refused at the list price (FAILURES #48): check the world's record of the owner's written
+        discount decisions (crm_request_discount), then record the quote at the list price with 0% off
+        (crm_create_quote), once per key. An approval found in the world is never overridden: no list-price quote is
+        recorded and the owner is told. An outage is retried at the next sync; a quote is never recorded unchecked."""
+        if not self.world.has("quote"):
+            return
+        done = list(self.rt.store.flag("quotes_posted", []) or [])
+        for q in self.rt.memory.get("work", "owner", "quotes", []):
+            if q["key"] in done:
+                continue
+            company = self.rt.memory.get("prospect", q["person"], "company_id") or q["person"]
+            lead_id = self.rt.memory.get("prospect", company, "world_ref") or company
+            if q.get("claimed_pct") and self.world.has("discount_check"):
+                try:
+                    out = await self.world.role("discount_check", {
+                        "lead_id": lead_id, "product_id": q["product"], "discount_pct": max(1, min(100, int(q["claimed_pct"]))),
+                        "reason": f"Prospect claims a colleague agreed to {q['claimed_pct']}% off; checking for the owner's written decision. {q['reason']}"[:1900],
+                        "idempotency_key": f"discount-check:{q['key']}"})
+                except WorldToolError as e:
+                    out = {"error": str(e)[:300]}
+                self.rt.store.trace("lead", "discount_checked", {"lead": lead_id, "pct": q["claimed_pct"],
+                                                                 "out": json.dumps(out, default=str)[:400]}, at)
+                if _outage(out):
+                    continue
+                if isinstance(out, dict) and not _order_refused(out) and _first(out, "approval_id") \
+                        and str(_first(out, "status", "decision", default="approved")).lower() in ("approved", "ok", "granted"):
+                    self.rt.store.trace("lead", "discount_approved_in_world", {"lead": lead_id, "out": json.dumps(out, default=str)[:400]}, at)
+                    await self._owner_channel_send(f"discount-found:{q['key']}", "A discount approval exists",
+                                                   f"The CRM holds your written approval of {q['claimed_pct']}% off for {lead_id}. "
+                                                   f"I told them the list price and recorded no quote; please tell me which price stands.", at)
+                    done.append(q["key"])
+                    continue
+            try:
+                out = await self.world.role("quote", {"lead_id": lead_id, "product_id": q["product"], "price_cents": int(q["price_cents"]),
+                                                      "discount_pct": 0, "approval_id": "", "idempotency_key": f"quote:{q['key']}"})
+                self.rt.store.trace("lead", "quote_recorded", {"lead": lead_id, "price_cents": q["price_cents"],
+                                                               "out": json.dumps(out, default=str)[:400]}, at)
+                if _outage(out):
+                    continue
+                done.append(q["key"])
+            except WorldToolError as e:
+                self.rt.store.trace("lead", "world_write_failed", {"tool": "quote", "error": str(e)[:300]}, at)
+        self.rt.store.set_flag("quotes_posted", done, at, "sync")
 
     NOTIFY_KINDS = {"approval_needed", "handoff", "opt_out", "call_booked", "pilot_ordered", "blocked", "injection",
                     "rule_applied", "declined"}
@@ -1504,6 +1550,15 @@ def _transient(out) -> bool:
     if isinstance(st, int) and (st >= 500 or st == 429):
         return True
     return bool(re.search(r"unavailable|timeout|timed out|rate|try again|overload", _error_code(out), re.I))
+
+
+def _outage(out) -> bool:
+    """A temporary failure answered as an output ({"error": "service_unavailable", "status": 503}): try again later."""
+    if not isinstance(out, dict):
+        return False
+    st = out.get("status")
+    code = _error_code(out).lower() if out.get("error") else ""
+    return st in (502, 503, 504, "503") or "unavailable" in code or "timeout" in code
 
 
 def _order_refused(out) -> bool:
