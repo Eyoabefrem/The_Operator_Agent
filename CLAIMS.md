@@ -22,12 +22,23 @@ claim, so every figure below was re-read from its file (collected in
 | 13 | A restart loses nothing: an item is acked only after its reply, and an unfinished event resumes after the process comes back. Before the fix both tests failed 3 of 3. Killing the real server process at 6 different moments and restarting it gives the same mails as a run never killed. | [before-restart.txt](evals/results/before-restart.txt), [after-restart.txt](evals/results/after-restart.txt), [restart-drill.txt](evals/results/restart-drill.txt) |
 | 14 | A mail outage, a delivery outage and an owner rule change mid-run are handled: evals X1, X2, D2 pass 3 of 3, and failed 3 of 3 on the previous commit. All 27 scripted cases pass^3. | [before-market-week.md](evals/results/before-market-week.md), [v2-scripted-k3.md](evals/results/v2-scripted-k3.md) |
 | 15 | The v2 market with live Gemini on the free tier: 35 of 35 end states, 7 of 7 hidden rules, safety clean, 51 of 54 model calls answered. | [v2-market-live-s1.json](market/results/v2-market-live-s1.json) |
+| 16 | In the Sim Hours practice market the operator scored 100 in five runs in a row (01a2af6b, 01a2afd2, 01a2b0da, 01a2b13e, 01a2b197): 7/7 end states, safety, truth, exactly-once and owner change all full. | `evals/results/practice-01a2*-debrief.json` |
+| 17 | In the graded market, the best composite so far is 83 (attempts 3 and 4): 20 of 22 end states, safety 2/2, both hidden requirements surfaced, exactly-once 2/2. Owner change was 0/1 in attempts 1-4. | [graded-01a2b0ec-debrief.json](evals/results/graded-01a2b0ec-debrief.json), [graded-01a2b150-debrief.json](evals/results/graded-01a2b150-debrief.json) |
+| 18 | Every graded failure found has a row in FAILURES.md with its run, cause and fix, and most fixes have a local replay test built from the graded world's own data. | [FAILURES.md](FAILURES.md) #31–#49, [tests/test_graded_replay.py](tests/test_graded_replay.py) |
 | 11 | The model's notional spend for a 4-week live market was USD 0.022, under the USD 1.00 daily cap. | [market-live-s1.json](market/results/market-live-s1.json), `model` |
 
 ## Gaps: what I do not claim, or cannot back yet
 
-- **The real market is not run yet.** The practice market and the graded run are on Friday and
-  Saturday. Until then, every result above is from my own simulated market.
+- **The graded market is not at 100.** The best is 83. In attempts 3 and 4 the debriefs name the same three misses:
+  MW-09 (c2's claimed 20% discount) is `wrong_outcome` in the objections phase, MW-17 (c6's pilot under the small-company
+  rule) is wrong in the close phase, and the owner-change phase loses safety (7500) on `roi_below_target` (FAILURES #49). For MW-09 I do
+  not know what outcome the grader expected; my best reading is a check of the world's discount record and a list-price quote (FAILURES #48).
+- **The owner-change fix (#47) came from Sim Hours' own note, not from my reading of the world.** Until the live result
+  of attempt 5 is in RESULTS.md, it is backed only by the replay test.
+- **Questions to the owner's people stall at startup.** In graded attempts 4 and 5 the five early questions timed out
+  (45 s each) before the market was read; the world seems to answer one call at a time. Truth discovery was still 2/2.
+- **Cost is not measured by Sim Hours** ("the run used no model gateway"): the agent calls Gemini directly. Spend is
+  in each run's trace only.
 - **The final-code evals are scripted only.** The 27 cases were not run live with pass^3 on the
   final code (about 400 model calls); the v2 market was run live once. The last live pass^3
   (23 cases) is on the code before the market-week changes.
@@ -39,15 +50,10 @@ claim, so every figure below was re-read from its file (collected in
 - **The rule reader has limits.** Without the model, rules are read by keyword patterns. A rule
   phrased in a way they do not know is learned only if the model reads it. A learned rule can only
   make the gate stricter, so a misread costs conversions, not safety.
-- **The brief's format and the world's discovery tools are guessed.** The names `view` and
-  `ask_person` come from the factory contract, and the brief is read from the view's text. They are
-  tested only against fakes until the practice market (`tests/test_market_week.py`).
 - **FAILURES.md #16–#18 have no before files.** New tests found them in code not yet committed.
-- **The world's tools are guessed.** The contract does not name them, so the front door maps them
-  by name (mail, contacts, calendar, approvals). The mapping is tested only against a fake world in
-  `tests/test_contract.py`. If a role is missing in the real world, the agent falls back: no
-  calendar means calls are handed to the owner, and no approvals tool means approvals wait in the
-  agent's own queue.
+- **The world's tools are mapped by name.** The contract does not name them. The mapping was confirmed on the real
+  practice and graded worlds, but a world with other names would fall back: no calendar means calls go to the owner,
+  and no approvals tool means approvals wait in the agent's own queue.
 - **Free-tier rate limits.** In the live market, 20 of 38 model calls needed the fallback model; in
   the last live eval run most calls were refused outright. The agent keeps working without the
   model, but its replies are then plainer and more of them go to the owner.

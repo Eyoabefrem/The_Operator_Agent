@@ -14,7 +14,8 @@ points to a file in that repository.
 | Framework | LangGraph (one graph, SQLite checkpointer) |
 | Models | Gemini free tier: `gemini-3.5-flash-lite`, then `gemini-3.1-flash-lite` as the fallback |
 | Front door | Sim Hours operator contract v1 over the relay; health and contract checks pass |
-| State | one SQLite database: memory, outbox, events, approvals, traces, spend |
+| State | one SQLite database per Sim Hours run: memory, outbox, events, approvals, traces, spend |
+| Sim Hours | practice market: 100 in five runs in a row; graded market: best 83 so far (see [RESULTS.md](RESULTS.md)) |
 
 ## Read in this order
 

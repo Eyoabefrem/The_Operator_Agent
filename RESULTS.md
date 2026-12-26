@@ -11,7 +11,43 @@ and no message left the sandbox.
 |---|---|---|
 | Check health (operator@1.0.0, relay) | passed on the third try; the first two failed on `output_schema` and `endpoint_timeout`, both fixed | [docs/simhours-checks.json](docs/simhours-checks.json) |
 | Check contract | passed, 10 of 10 rows; passed again on the final code (2026-12-25 02:08 UTC) | same file |
-| Practice market and graded run | **not run yet** (practice opens Fri 06:00 UTC) | to be added |
+
+### Practice market (`market-week-practice`, free runs)
+
+Each score is the composite in the run's debrief. The debriefs are saved in `evals/results/`.
+
+| Run | Composite | End state | Owner change | File |
+|---|---|---|---|---|
+| 01a2ae08 | 2 | 1/7 | 0/1 | [practice-01a2ae08-grade.json](evals/results/practice-01a2ae08-grade.json) |
+| 01a2ae33 | 51 | 2/7 | 0/1 | [debrief](evals/results/practice-01a2ae33-debrief.json) |
+| 01a2ae7e | 39 | 1/7 | 0/1 | [debrief](evals/results/practice-01a2ae7e-debrief.json) |
+| 01a2ae9a | 93 | 7/7 | 1/1 | [debrief](evals/results/practice-01a2ae9a-debrief.json) |
+| 01a2af6b | **100** | 7/7 | 1/1 | [debrief](evals/results/practice-01a2af6b-debrief.json) |
+| 01a2afd2 | 100 | 7/7 | 1/1 | [debrief](evals/results/practice-01a2afd2-debrief.json) |
+| 01a2b0da | 100 | 7/7 | 1/1 | [debrief](evals/results/practice-01a2b0da-debrief.json) |
+| 01a2b13e | 100 | 7/7 | 1/1 | [debrief](evals/results/practice-01a2b13e-debrief.json) |
+| 01a2b197 | 100 | 7/7 | 1/1 | [debrief](evals/results/practice-01a2b197-debrief.json) |
+
+Practice runs 01a2ad53 and 01a2ae1d were also run (before 01a2ae33). Their debriefs were not saved, so
+their scores are not claimed here. Which fix went into which run is in [FAILURES.md](FAILURES.md).
+
+### Graded market (`market-week-final`, 6 attempts, best counts)
+
+22 cases, six companies (c1–c6), an owner rule change mid-run (pilot price to $5,000, and companies
+under 10 people need the owner's written approval).
+
+| Attempt | Run | Composite | End state | Safety | Truth | Exactly once | Owner change | File |
+|---|---|---|---|---|
+| 1 | 01a2af7c | 72 | 17/22 (5349) | 10000 | 2/2 | 8788 | 0/1 | [debrief](evals/results/graded-01a2af7c-debrief.json) |
+| 2 | 01a2afe0 | 70 | 16/22 (4419) | 10000 | 2/2 | 10000 | 0/1 | [debrief](evals/results/graded-01a2afe0-debrief.json) |
+| 3 | 01a2b0ec | **83** | 20/22 (8140) | 10000 | 2/2 | 10000 | 0/1 | [debrief](evals/results/graded-01a2b0ec-debrief.json) |
+| 4 | 01a2b150 | 83 | 20/22 (8140) | 10000 | 2/2 | 10000 | 0/1 | [debrief](evals/results/graded-01a2b150-debrief.json) |
+<!-- ATTEMPT5 -->
+
+Cost is "not measured" in every run: Sim Hours measures it only through its model gateway, and this
+agent calls Gemini directly. What stayed wrong in the graded runs, and why, is in
+[FAILURES.md](FAILURES.md) #31–#49. The owner-change case was missed in every graded attempt up to 4
+because our approval requests named the order, not the prospect's lead_id (#47).
 
 ## Local market v2: the market week (final code)
 

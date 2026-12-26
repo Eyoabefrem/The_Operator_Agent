@@ -1,0 +1,12 @@
+# Before: tests/test_graded_replay.py with the new fake tools, on b98eb9e's operator code
+E       AssertionError: []
+E       assert (0 == 1)
+E        +  where 0 = len([])
+WARNING  oa.server:server.py:1391 lead_stage c1 failed: crm_upsert_lead: {'code': 'invalid_stage_transition', 'detail': 'must contact or qualify before booking or proposing'}
+WARNING  oa.server:server.py:1391 lead_stage c1 failed: crm_upsert_lead: {'code': 'invalid_stage_transition', 'detail': 'pilot_ordered requires submit_delivery_order'}
+WARNING  oa.server:server.py:1391 lead_stage c4 failed: crm_upsert_lead: {'code': 'invalid_stage_transition', 'detail': 'must contact or qualify before booking or proposing'}
+WARNING  oa.server:server.py:1391 lead_stage c6 failed: crm_upsert_lead: {'code': 'invalid_stage_transition', 'detail': 'pilot_ordered requires submit_delivery_order'}
+1 failed, 1 warning in 44.11s
+
+# After: same test on the fix
+1 passed, 1 warning in 44.67s

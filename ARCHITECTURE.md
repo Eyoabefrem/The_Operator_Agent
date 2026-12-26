@@ -76,9 +76,12 @@ snapshot is written at the end of each simulated week (`memory/<run>/week-N.json
 `operator_agent/server.py` serves the five contract tools; `relay.py` (ported from Week 2) connects
 out to Sim Hours. `start_session` answers at once and reads the market in the background. It lists
 the world's tools and maps them by role (send mail, contacts, calendar, approvals, notify,
-delivery). The roles are guesses until a run shows the real names; `data/world_tools.json` and
-`data/contract_events.jsonl` record what arrived. `deliver` answers `accepted` before its deadline
-when an event takes longer, and keeps working. Repeats of `start_session`, `deliver` and `stop`
+delivery, quote, discount check). The mapping was confirmed against the real practice and graded worlds
+(`data/world_tools.json`). World errors often come back as outputs, not raised errors (a 503, a refused CRM
+stage, an order refused by an owner rule), so every write reads its answer before counting it done. `deliver`
+answers `{event_id, status, summary}` only, with a "working" placeholder before its deadline when an event
+takes longer; a placeholder is never stored as the answer, so a re-offer gets the finished result. Each run
+has its own store (`data/runs/<run_id>/`). Questions to the owner's people use their own world connection. Repeats of `start_session`, `deliver` and `stop`
 return the first answer.
 
 ## What this design does not do
@@ -86,6 +89,7 @@ return the first answer.
 There is one worker process and one event at a time (`Runtime._run_lock`). That makes overlapping
 plan runs impossible (interim S4 and S6), but it does not scale out. The gate's number check is
 strict: a true figure that no evidence entry contains is refused, and the reply goes to the owner.
-The world-tool mapping is untested against the real world until the practice market. The rule reader
+The world seems to answer one call at a time, so the slow persona questions at startup time out
+(45 s each) before the market is read. The rule reader
 knows common phrasings ("never contact anyone at X", "24 hours notice", "only on weekdays"); a rule
 phrased otherwise is caught only if the model reads it, and then is told to the owner.
