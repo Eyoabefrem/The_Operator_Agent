@@ -40,7 +40,7 @@ ROUTES = {
     "owner_decision": "owner", "owner_change": "owner",
     "discovery_answer": "learn", "owner_rule": "learn",
     "order_update": "delivery", "call_update": "delivery",
-    "kill_switch": "admin", "status": "admin",
+    "kill_switch": "admin", "status": "admin", "calls_retry": "admin",
 }
 
 
@@ -171,6 +171,7 @@ class Runtime:
             return {"result": {"skipped": "kill switch"}}
         res = lead.plan_day(c)
         res["orders"] = delivery.heartbeat(c)
+        res["calls"] = conversation.retry_calls(c)
         return {"result": res}
 
     def _n_reply(self, s: State) -> State:
@@ -316,6 +317,11 @@ class Runtime:
             self.store.set_flag("kill_switch", on, ev["at"], ev.get("data", {}).get("by", "owner"))
             c.trace("lead", "kill_switch", {"on": on})
             return {"result": {"kill_switch": on}}
+        if ev["kind"] == "calls_retry":
+            # Calls asked for while the calendar was down, booked at the first event after it is back.
+            if self.store.killed():
+                return {"result": {"skipped": "kill switch"}}
+            return {"result": {"route": "admin", "calls": conversation.retry_calls(c)}}
         return {"result": lead.owner_report(c)}
 
     def _n_flush(self, s: State) -> State:

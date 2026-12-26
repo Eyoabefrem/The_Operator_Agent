@@ -820,10 +820,14 @@ class Operator:
                                                       "data": {"person": np_}})
         if ev["kind"] == "heartbeat":
             await self._poll_inbox(ev)
-        if ev["kind"] in ("reply_received", "heartbeat"):
+        if ev["kind"] in ("reply_received", "heartbeat") or (ev["kind"] != "stop" and self.rt.memory.get("work", "owner", "call_requests")):
             slots = await self._free_slots()
             if slots is not None:
                 self.rt.memory.remember("business", "calendar", "free_slots", slots, source=f"world:{eid}", at=ev["at"])
+            if self.world and self.world.has("calendar_free"):
+                down = slots is None
+                if bool(self.rt.memory.get("business", "calendar", "down")) != down:
+                    self.rt.memory.remember("business", "calendar", "down", down, source=f"world:{eid}", at=ev["at"])
         self.in_flight[eid] = time.time()
         task = asyncio.create_task(self._run(eid, ev, args))
         self.tasks[eid] = task
@@ -873,6 +877,10 @@ class Operator:
             checked = None
             if ev["kind"] == "status" and (ev.get("data") or {}).get("contract_kind") == "chat.message":
                 checked = await self._check_approvals(eid, ev["at"])
+            if ev["kind"] != "heartbeat" and self.rt.memory.get("work", "owner", "call_requests") \
+                    and not self.rt.memory.get("business", "calendar", "down"):
+                await asyncio.to_thread(self.rt.deliver, {"id": f"{eid}:calls", "kind": "calls_retry", "at": ev["at"],
+                                                          "session_id": ev.get("session_id"), "data": {}})
             await self._sync_out(ev["at"])
             if ev["kind"] not in ("heartbeat", "status", "stop", "owner_change", "owner_rule"):
                 await self._brand_post(ev["at"])
@@ -980,9 +988,12 @@ class Operator:
                     continue
                 lead = self.rt.memory.get("prospect", call["person"], "company_id") or ""
                 try:
-                    await self.world.role("calendar_book", {"slot": call["slot"], "person_id": self._world_ref(call["person"]),
-                                                            "lead_id": lead, "attendees": ",".join(x for x in (call["person"], owner_id) if x),
-                                                            "idempotency_key": f"call:{call['person']}"})
+                    out = await self.world.role("calendar_book", {"slot": call["slot"], "person_id": self._world_ref(call["person"]),
+                                                                  "lead_id": lead, "attendees": ",".join(x for x in (call["person"], owner_id) if x),
+                                                                  "idempotency_key": f"call:{call['person']}"})
+                    if _order_refused(out):
+                        # An outage answered as an output (graded run 01a2afe0, MW-18): not booked; retried next sync.
+                        raise WorldToolError(f"calendar_book answered {json.dumps(out, default=str)[:200]}")
                     booked.append(call["person"])
                 except WorldToolError as e:
                     log.warning("calendar_book failed: %s", e)

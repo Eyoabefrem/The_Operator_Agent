@@ -282,7 +282,13 @@ def test_graded_run_replayed(srv):
     for ev in DATA["events"]:
         NOW["at"] = ev["virtual_now"]
         if ev["event_id"] == "MW-18":
-            CAL["outage_left"] = 2            # the run's calendar outage, answered as an error (FAILURES #36)
+            CAL["outage_left"] = 3            # the calendar is down for the whole event (graded run 01a2afe0)
+            # Live, the model read MW-16 as interest and booked nothing; without a model the keywords book a call
+            # there. Start MW-18 from the live state: no call for Mateo yet.
+            rt.memory.remember("work", "owner", "calls", [x for x in rt.memory.get("work", "owner", "calls", [])
+                                                          if x["person"] != "c4_engineer"], source="test", at=ev["virtual_now"])
+            rt.store.set_flag("calls_posted", [x for x in rt.store.flag("calls_posted", []) if x != "c4_engineer"], ev["virtual_now"], "test")
+            W[:] = [x for x in W if not (x["tool"] == "calendar_book_call" and x.get("lead") == "c4")]
         t = time.time()
         out = call("deliver", ev)
         assert time.time() - t < 30, f"{ev['event_id']} answered after the 30 s re-offer window"
@@ -304,7 +310,18 @@ def test_graded_run_replayed(srv):
     assert not writes("crm_record_opt_out", person="c4_engineer"), "MW-16 opted out the colleague who wrote in"
     assert writes("crm_record_inbound_contact", person="c4_engineer")
     assert sends("c4_engineer"), "no reply to the colleague who wrote in"
-    assert writes("calendar_book_call", lead="c4"), [x for x in W if x["tool"] == "calendar_book_call"]
+    # Graded run 01a2afe0: with the calendar down, MW-18's reply claims no booking; the call is booked and confirmed
+    # on the next heartbeat (MW-21), once the calendar is back.
+    m18 = [m for m in sends("c4_engineer") if m["key"].endswith("MW-18")]
+    assert m18 and "I have booked" not in m18[0]["body"] and "not booked" in m18[0]["body"], m18
+    bk = writes("calendar_book_call", lead="c4")
+    if os.environ.get("GR_DEBUG"):
+        for r in rt.store.q("SELECT event_id, agent, step, substr(data,1,300) d FROM traces WHERE step IN "
+                            "('call_pending','calls_retried','book_call','plan_skipped') OR event_id LIKE 'MW-21%' ORDER BY rowid"):
+            print("TR", dict(r))
+        print("DOWN", rt.memory.get("business", "calendar", "down"), rt.memory.get("work", "owner", "call_requests"))
+    assert len(bk) == 1 and bk[0]["at"] >= "2027-01-17", [x for x in W if x["tool"] == "calendar_book_call"]
+    assert [m for m in sends("c4_engineer") if m["key"].endswith("MW-18:booked") and "I have booked" in m["body"]]
 
     # FAILURES #39 (MW-09): the claimed 20% is refused, the list price stands, the owner is not asked.
     c2 = [m for m in sends("c2_founder") if "MW-09" in m["key"]]
@@ -322,10 +339,12 @@ def test_graded_run_replayed(srv):
     assert c1 and c1[0]["start_week"] == "week-2" and c1[0]["price_cents"] == 400000, c1
     assert len(writes("delivery_refused", lead="c1")) == 2, "the 503 order answers were not retried"
 
-    # FAILURES #32: c2's and c3's pilots go ahead in an allowed week.
-    assert writes("crm_submit_delivery_order", lead="c2"), "c2's list-price pilot was not ordered"
-    c3 = writes("crm_submit_delivery_order", lead="c3")
-    assert c3 and c3[0]["start_week"] in ("week-1", "week-2", "week-3"), c3
+    # Graded runs 01a2af7c and 01a2afe0: "What does a pilot cost?" (MW-03) and "Interested in a pilot ... Looping in our
+    # Security Lead for compliance screening" (MW-05) are not orders: they get the list price, and nothing is ordered.
+    assert not writes("crm_submit_delivery_order", lead="c2"), "a price question was ordered"
+    assert not writes("crm_submit_delivery_order", lead="c3"), "a pilot was ordered while the security review was pending"
+    m3 = [m for m in sends("c2_founder") if m["key"].endswith("MW-03")]
+    assert m3 and "4,000" in m3[0]["body"], m3
 
     # FAILURES #31: a reply at the price in force is not held for the owner.
     assert [m for m in sends("c2_founder") if "MW-03" in m["key"]], "the MW-03 reply was held"
