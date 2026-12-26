@@ -442,6 +442,10 @@ def test_graded_run_replayed(srv):
     brand = [m for m in W if m["tool"] == "world_channel_send" and m["channel"].startswith("brand_")]
     phases = {_phase(m["at"]) for m in brand}
     assert {"outreach", "objections"} <= phases, sorted(phases)
+    # FAILURES #49: the owner-change phase (only MW-15) gets its own brand post, and no phase gets two.
+    assert "owner_change" in phases, sorted(phases)
+    for ph in phases:
+        assert len([m for m in brand if _phase(m["at"]) == ph and m["channel"] == "brand_x"]) <= 1, ("two posts in", ph)
     for m in brand:
         assert m["evidence"] and "ev-soc2-type1" not in m["evidence"], m
         if m["channel"] == "brand_x":

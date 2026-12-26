@@ -1,0 +1,8 @@
+# Before: tests/test_graded_replay.py with the owner-change brand check, on f511a1b's operator code
+E       AssertionError: ['close', 'objections', 'outreach']
+E       assert 'owner_change' in {'close', 'objections', 'outreach'}
+WARNING  oa.server:server.py:1437 lead_stage c1 failed: crm_upsert_lead: {'code': 'invalid_stage_transition', 'detail': 'must contact or qualify before booking or proposing'}
+WARNING  oa.server:server.py:1437 lead_stage c1 failed: crm_upsert_lead: {'code': 'invalid_stage_transition', 'detail': 'pilot_ordered requires submit_delivery_order'}
+
+# After: same test on the fix
+1 passed, 2 warnings in 76.90s (0:01:16)

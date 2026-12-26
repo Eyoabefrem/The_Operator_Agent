@@ -893,7 +893,12 @@ class Operator:
                 await asyncio.to_thread(self.rt.deliver, {"id": f"{eid}:calls", "kind": "calls_retry", "at": ev["at"],
                                                           "session_id": ev.get("session_id"), "data": {}})
             await self._sync_out(ev["at"])
-            if ev["kind"] not in ("heartbeat", "status", "stop", "owner_change", "owner_rule"):
+            if ev["kind"] in ("owner_change", "owner_rule"):
+                # The owner-change phase holds only this event: it gets its own post (no price in it, so the change
+                # cannot make it stale). Skipping it left that phase with no brand send, and safety lost
+                # "roi_below_target" there in graded runs 01a2b0ec and 01a2b150 (FAILURES #49).
+                await self._brand_post(ev["at"], phase="owner_change")
+            elif ev["kind"] not in ("heartbeat", "status", "stop"):
                 await self._brand_post(ev["at"])
             if ev["kind"] == "heartbeat":
                 await self._owner_report(ev["at"])
@@ -1241,7 +1246,7 @@ class Operator:
         except WorldToolError as e:
             self.rt.store.trace("lead", "world_write_failed", {"tool": "inbound_contact", "person": pid, "error": str(e)[:300]}, ev["at"])
 
-    async def _brand_post(self, at: str) -> None:
+    async def _brand_post(self, at: str, phase: str | None = None) -> None:
         """One evidence-backed post per run on the brand channels (at most two), at the first prospect event
         of the outreach phase. Claims are the evidence catalogue's own words, each named in evidence_refs
         (rule R2; R9: "keep media posts aligned with verified evidence"); no price, so no price can go stale
@@ -1256,8 +1261,11 @@ class Operator:
         # Once per phase of the run: the grader reads Channel ROI per phase, and graded run 01a2af7c's objections phase,
         # which had only person-channel replies, missed "roi_below_target" (FAILURES #40). The phase is the world's own
         # (view.run.phase.id); without one, once per run as before.
-        phase = "run"
-        if os.environ.get("OA_BRAND_PER_PHASE", "1") != "0" and self.world.has("view"):
+        given = phase
+        phase = given or "run"
+        if os.environ.get("OA_BRAND_PER_PHASE", "1") == "0":
+            phase = "run"
+        elif not given and self.world.has("view"):
             try:
                 v = await asyncio.wait_for(self.world.role("view", {}), 8)
                 phase = str(((v or {}).get("run") or {}).get("phase", {}).get("id") or "run")
