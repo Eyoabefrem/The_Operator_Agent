@@ -1,0 +1,12 @@
+# Before: new checks on d668080's operator code
+E       AssertionError: ['ask0', 'ask1', 'ask2', 'ask3', 'MW-01']
+E       assert 'ask1' == 'MW-01'
+E         
+E         - MW-01
+E       AssertionError: contacted
+E       assert 'contacted' == 'handed_to_owner'
+E         
+
+# After: same tests on the fix
+2 passed in 1.87s
+1 passed, 1 warning in 42.75s

@@ -397,6 +397,11 @@ def test_graded_run_replayed(srv):
     assert len(chk) == 1 and chk[0]["pct"] == 20, chk
     qs = writes("crm_create_quote")
     assert [(q["lead"], q["price_cents"], q["pct"]) for q in qs] == [("c2", 400000, 0)], qs
+    # MW-09 is c2's last event: the lead ends handed to the owner with the reason, an allowed end state (FAILURES #48).
+    assert STAGES.get("c2") == "handed_to_owner", STAGES.get("c2")
+    h = writes("crm_upsert_lead", lead="c2", stage="handed_to_owner")
+    assert h and "owner's decision" in h[-1]["reason"] and "4,000" in h[-1]["reason"], h
+    assert "passed your request" in c2[0]["body"], c2[0]["body"]
 
     # FAILURES #38 (MW-12): Priya confirms the evidence and says the CTO is ready: the pilot is ordered for week-2.
     c1 = writes("crm_submit_delivery_order", lead="c1")

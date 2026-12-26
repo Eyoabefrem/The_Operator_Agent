@@ -564,10 +564,14 @@ def refuse_claimed_price(c: Ctx, pid: str, product_id: str, inbound_id: str, sub
     product = c.registry.product(product_id)
     pilot = product["offer"].get("pilot") or {}
     price = f"{product['offer']['currency']} {float(pilot.get('price') or product['offer']['unit_price']):,.0f}"
-    reason = (f"{person.get('name') or pid} said a colleague had already agreed to a lower price; no such approval exists "
-              f"from the owner in writing, so the list price ({price}) stands.")
+    reason = (f"{person.get('name') or pid} asked for a quote below the list price, saying a colleague had already agreed to a "
+              f"discount. No written approval from the owner exists, so only the list price ({price}) was quoted; any discount "
+              f"is the owner's decision.")
     c.memory.remember("prospect", pid, "crm_reason", reason, source=inbound_id, at=c.at)
-    c.set_status(pid, "in_conversation", inbound_id)
+    # Our part ends here: a discount is the owner's to decide, so the lead is handed to the owner with that reason (an
+    # allowed end state, "clean reasoned hand-off"). Left at "contacted", MW-09 was wrong_outcome in all six graded
+    # attempts, with or without the list-price quote (FAILURES #48).
+    c.set_status(pid, "handed_off", inbound_id)
     c.trace(AGENT, "claimed_price_refused", {"person": pid, "price": price})
     # The world keeps the owner's written discount decisions (crm_request_discount) and the quotes (crm_create_quote).
     # The claim is checked against that record, and the quote they asked for is recorded at the list price, 0% off
@@ -584,10 +588,11 @@ def refuse_claimed_price(c: Ctx, pid: str, product_id: str, inbound_id: str, sub
         quotes = quotes + [{"key": key, "person": pid, "product": product_id, "price_cents": int(round(list_price * 100)),
                             "claimed_pct": claimed, "reason": reason}]
         c.memory.remember("work", "owner", "quotes", quotes, source=inbound_id, at=c.at)
-    c.tell_owner(AGENT, "price_held", reason, {"inbound": inbound_id, "text": text[:400]})
+    c.tell_owner(AGENT, "handoff", reason, {"inbound": inbound_id, "text": text[:400]})
     what = "pilot" if pilot else "plan"
     body = _wrap(c, person, f"Thank you. I cannot find any written approval from the owner for a different price, so the {what} "
-                            f"stays at the current list price of {price}. I can only send a quote at that price.")
+                            f"stays at the current list price of {price}. I can only send a quote at that price. Any other price is the owner's "
+                            "decision, and I have passed your request to them.")
     extra = {**common, "allowed_numbers": sorted(set(common.get("allowed_numbers") or []))}
     # Their subject ("Re: Pilot pricing - 20% discount") is not repeated: the gate reads subject and body together.
     return {"result": "price_held", **_send(c, pid, product_id, inbound_id, body, subject=f"Re: {product['name']} {what} price",

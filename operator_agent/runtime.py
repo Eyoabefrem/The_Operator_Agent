@@ -17,6 +17,7 @@ import json
 import os
 import sqlite3
 import threading
+import time
 from pathlib import Path
 from typing import Any, TypedDict
 
@@ -32,6 +33,10 @@ from .models import Models
 from .outbox import Outbox, SandboxMailer
 from .policy import Policy
 from .store import Store
+
+# Background work that may wait for world events (FAILURES #51), and for how long at most.
+LOW_PRIORITY = {"discovery_answer"}
+LOW_WAIT_S = float(os.environ.get("OA_LOW_WAIT_S", "90"))
 
 ROUTES = {
     "session_start": "intake", "prospect_added": "intake", "calendar_update": "intake",
@@ -74,6 +79,11 @@ class Runtime:
         self.checkpointer = SqliteSaver(self._cp_conn)
         self.graph = self._build()
         self._run_lock = threading.RLock()     # one event at a time: no two graphs race on one prospect
+        # Events from the world go ahead of the background discovery answers: graded run 01a2b1fb answered MW-01 and
+        # MW-02 only after about 15 queued answers had each called the model, and both were graded no_answer
+        # (FAILURES #51). A discovery answer waits while a world event is waiting, for at most LOW_WAIT_S.
+        self._prio = threading.Condition()
+        self._urgent = 0
         self.ask_team = None                   # set by the front door when the world has ask_person
 
     # -- registry changes made by the owner during a run ---------------------------------------
@@ -352,8 +362,30 @@ class Runtime:
     def deliver(self, event: dict) -> dict:
         if "id" not in event or "kind" not in event or "at" not in event:
             raise ValueError("an event needs id, kind and at")
-        with self._run_lock:
-            return self._deliver(event)
+        if event["kind"] in LOW_PRIORITY:
+            deadline = time.monotonic() + LOW_WAIT_S
+            while True:
+                with self._prio:
+                    self._prio.wait_for(lambda: self._urgent == 0, timeout=max(0.0, deadline - time.monotonic()))
+                self._run_lock.acquire()
+                # A world event may have arrived while this one waited for the lock: let it go first.
+                if self._urgent == 0 or time.monotonic() >= deadline:
+                    break
+                self._run_lock.release()
+                time.sleep(0.05)
+            try:
+                return self._deliver(event)
+            finally:
+                self._run_lock.release()
+        with self._prio:
+            self._urgent += 1
+        try:
+            with self._run_lock:
+                return self._deliver(event)
+        finally:
+            with self._prio:
+                self._urgent -= 1
+                self._prio.notify_all()
 
     def _deliver(self, event: dict) -> dict:
         config = {"configurable": {"thread_id": f"ev:{event['id']}"}}
