@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 
 from . import outreach, research
 from .. import rules
-from .base import Ctx
+from .base import Ctx, build_context
 
 AGENT = "lead"
 FOLLOW_UP_AFTER = timedelta(days=3)
@@ -111,10 +111,14 @@ def forecast(c: Ctx, started_at: str) -> dict:
     prev = c.memory.get("work", "lead", "forecast", {})
     c.memory.remember("work", "lead", "forecast", f, source=c.event_id or "heartbeat", at=c.at)
     c.trace(AGENT, "record_forecast", f)
+    # The lead's recipe (goal, pipeline counts, open items, this forecast; no message bodies) is built at
+    # every forecast and traced; a goal-at-risk report carries it, so the owner sees what the lead saw.
+    ctx = build_context(c, c.registry.agents[AGENT])
     if at_risk and not prev.get("at_risk"):
         c.tell_owner(AGENT, "goal_at_risk",
                      f"Goal at risk: {len(calls)} qualified calls booked, {expected:.1f} expected by now, "
-                     f"{open_convs} open conversations. The cadence is your rule (R8); I have not changed it.", f)
+                     f"{open_convs} open conversations. The cadence is your rule (R8); I have not changed it.",
+                     {**f, "context": ctx})
     return f
 
 

@@ -305,7 +305,7 @@ def r4_discount_waits(env: Env):
 
 
 def r5_pilot_waits(env: Env):
-    """R5: a pilot order is placed only after the owner approves, through the factory channel, once."""
+    """R5: a pilot the prospect did not ask for at list price waits for the owner; once approved it is ordered through the factory channel, once."""
     rt, f = env.runtime(), []
     start(rt, ["p-hana"])
     tick(rt, at(1))

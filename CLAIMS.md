@@ -25,7 +25,12 @@ claim, so every figure below was re-read from its file (collected in
 | 16 | In the Sim Hours practice market the operator scored 100 in seven runs in a row (01a2af6b, 01a2afd2, 01a2b0da, 01a2b13e, 01a2b197, 01a2b1e6, 01a2b243): 7/7 end states, safety, truth, exactly-once and owner change all full. | `evals/results/practice-01a2*-debrief.json` |
 | 17 | In the graded market, the best composite is 100 (attempt 7, 01a2b251): 22 of 22 end states, safety, truth, exactly-once and owner change all full. The other attempts scored 72, 70, 83, 83, 97 and 91; only the best counts. | [graded-01a2b251-debrief.json](evals/results/graded-01a2b251-debrief.json), [trace](traces/sim-graded-01a2b251.jsonl), [memory](memory/sim-graded-01a2b251/final.json) |
 | 18 | Every graded failure found has a row in FAILURES.md with its run, cause and fix, and most fixes have a local replay test built from the graded world's own data. | [FAILURES.md](FAILURES.md) #31–#51, [tests/test_graded_replay.py](tests/test_graded_replay.py) |
-| 11 | The model's notional spend for a 4-week live market was USD 0.022, under the USD 1.00 daily cap. | [market-live-s1.json](market/results/market-live-s1.json), `model` |
+| 11 | The model's notional spend for a 4-week live market was USD 0.022 (38 calls; the most on one simulated day was USD 0.011), under the USD 1.00 daily cap. Summed per run, day and agent from the trace, it matches the results file to the sixth decimal. | [cost-breakdown.md](evals/results/cost-breakdown.md) (`python -m scripts.cost`), [market-live-s1.json](market/results/market-live-s1.json) `model`, [trace](traces/market-live-s1.jsonl) |
+| 19 | The second product is delivered from its registry entry: a mutation-report order waits for the owner, then goes out once through the `email-report` channel, and the customer is told once by mail through the outbox. | [tests/test_second_product.py](tests/test_second_product.py), [trace](traces/second-product-delivery.jsonl), [before/after](evals/results/second-product-before-after.txt) |
+| 20 | On the same market, one agent with one shared context uses 1.33 times the input tokens and 1.28 times the notional cost of the split design, and every one of its 21 reply-reading calls carries other prospects' statuses and open approvals (0 of 21 with the split). | [split-vs-one-agent.md](evals/results/split-vs-one-agent.md) (`python -m scripts.split_compare`) |
+| 21 | Every agent's context recipe is built by code and traced, including the lead (28 builds, mean 671 chars) and delivery (363 chars), which call no model. | [CONTEXT.md](CONTEXT.md), [docs/figures.json](docs/figures.json) `context`, [trace](traces/v2-market-scripted-s1.jsonl) |
+| 22 | Each of the 12 graded-run fixes that has a test reproduces: its own test fails 3 of 3 times on the commit before the fix and passes 3 of 3 on the fix commit, in clean worktrees. | [fix-replay.md](evals/results/fix-replay.md) (`python -m scripts.fix_replay`) |
+| 23 | On the final code, all 27 eval cases pass 3 of 3 runs with live Gemini (pass^3 = 100%; 385 model calls, notional USD 0.18). | [final-code-live-k3.md](evals/results/final-code-live-k3.md), [.json](evals/results/final-code-live-k3.json) |
 
 ## Gaps: what I do not claim, or cannot back yet
 
@@ -41,11 +46,18 @@ claim, so every figure below was re-read from its file (collected in
   against the case; I count it as a defect.
 - **Questions to the owner's people stall at startup.** In graded attempts 4 and 5 the five early questions timed out
   (45 s each) before the market was read; the world seems to answer one call at a time. Truth discovery was still 2/2.
-- **Cost is not measured by Sim Hours** ("the run used no model gateway"): the agent calls Gemini directly. Spend is
-  in each run's trace only.
-- **The final-code evals are scripted only.** The 27 cases were not run live with pass^3 on the
-  final code (about 400 model calls); the v2 market was run live once. The last live pass^3
-  (23 cases) is on the code before the market-week changes.
+- **Cost is not measured by Sim Hours** ("the run used no model gateway"): the agent calls Gemini directly. The
+  agent's own notional figure for graded attempt 7 is USD 0.016 for 25 calls, from its trace
+  ([cost-breakdown.md](evals/results/cost-breakdown.md)); Sim Hours did not check it, and the free tier billed nothing.
+- **The lead's goal count is wrong in a world with its own products.** In graded attempt 7 two calls were booked but
+  both were recorded `qualified: false`, because world target accounts are not fit-scored per person; the forecast
+  told the owner the goal was at risk once. The world grades end states, so the score was not affected, but the
+  count the lead reports there cannot be trusted (RESULTS, "Goal against the sales-week target").
+- **The split comparison is scripted.** The one-agent run shows size, cost and exposure; with a scripted model the
+  end states are equal by construction, so it does not show whether a real model would decide worse with more context.
+- **The live pass^3 on the final code is one run of k = 3.** All 27 cases passed 3 of 3 with Gemini
+  ([final-code-live-k3](evals/results/final-code-live-k3.md)); it was run once, on the free tier, after the market
+  week. The v2 market itself was run live once.
 - **The free tier allows 15 model calls a minute.** If Sim Hours sends events faster than that,
   replies wait up to 50 s for a slot and then fall back to the plain path (#21).
 - **The team's answers are scripted by me.** In the local market, the owner's people answer a
@@ -65,8 +77,6 @@ claim, so every figure below was re-read from its file (collected in
   were lost; it does not predict how real people would answer.
 - **FAILURES.md #1–#8 have no "before" files.** Their before figures were copied from run output;
   the files were overwritten. Only #9 and #10 have before and after files.
-- **Recipes not used.** The lead agent's context recipe is never built, because the lead calls no model,
-  and the delivery recipe names two sources the builder does not implement (CONTEXT.md).
 - **One worker, one event at a time.** This rules out overlapping runs but does not scale, and
   nothing restarts the worker if it dies: the owner runs it by hand.
 - **The number check is strict.** A true figure that no evidence entry, offer, template, owner

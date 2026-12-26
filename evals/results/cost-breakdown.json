@@ -1,0 +1,589 @@
+{
+  "pricing": {
+    "usd_per_million_in": 0.3,
+    "usd_per_million_out": 2.5,
+    "source": "operator_agent/models.py"
+  },
+  "runs": {
+    "before-fix20-market-scripted-s1": {
+      "trace": "traces/before-fix20-market-scripted-s1.jsonl",
+      "calls": 54,
+      "tokens_in": 59814,
+      "tokens_out": 1358,
+      "usd": 0.021339,
+      "usd_repriced_from_tokens": 0.021339,
+      "results_file_usd": 0.02134,
+      "results_file": "market/results/before-fix20-market-scripted-s1.json",
+      "per_day": {
+        "2027-01-04": {
+          "calls": 38,
+          "usd": 0.013528
+        },
+        "2027-01-05": {
+          "calls": 6,
+          "usd": 0.002926
+        },
+        "2027-01-06": {
+          "calls": 3,
+          "usd": 0.001459
+        },
+        "2027-01-07": {
+          "calls": 2,
+          "usd": 0.001026
+        },
+        "2027-01-15": {
+          "calls": 4,
+          "usd": 0.001885
+        },
+        "2027-01-23": {
+          "calls": 1,
+          "usd": 0.000515
+        }
+      },
+      "per_agent": {
+        "conversation": {
+          "calls": 21,
+          "tokens_in": 29891,
+          "tokens_out": 754,
+          "usd": 0.010852
+        },
+        "discovery": {
+          "calls": 16,
+          "tokens_in": 10200,
+          "tokens_out": 432,
+          "usd": 0.004139
+        },
+        "outreach": {
+          "calls": 17,
+          "tokens_in": 19723,
+          "tokens_out": 172,
+          "usd": 0.006348
+        }
+      }
+    },
+    "before-fix21-market-live-s1": {
+      "trace": "traces/before-fix21-market-live-s1.jsonl",
+      "calls": 17,
+      "tokens_in": 12612,
+      "tokens_out": 630,
+      "usd": 0.005357,
+      "usd_repriced_from_tokens": 0.005359,
+      "results_file_usd": 0.00536,
+      "results_file": "market/results/before-fix21-market-live-s1.json",
+      "per_day": {
+        "2027-01-04": {
+          "calls": 17,
+          "usd": 0.005357
+        }
+      },
+      "per_agent": {
+        "discovery": {
+          "calls": 16,
+          "tokens_in": 11323,
+          "tokens_out": 592,
+          "usd": 0.004875
+        },
+        "outreach": {
+          "calls": 1,
+          "tokens_in": 1289,
+          "tokens_out": 38,
+          "usd": 0.000482
+        }
+      }
+    },
+    "market-live-s1": {
+      "trace": "traces/market-live-s1.jsonl",
+      "calls": 38,
+      "tokens_in": 42458,
+      "tokens_out": 3636,
+      "usd": 0.021827,
+      "usd_repriced_from_tokens": 0.021827,
+      "results_file_usd": 0.02183,
+      "results_file": "market/results/market-live-s1.json",
+      "per_day": {
+        "2027-01-04": {
+          "calls": 22,
+          "usd": 0.010701
+        },
+        "2027-01-05": {
+          "calls": 6,
+          "usd": 0.004287
+        },
+        "2027-01-06": {
+          "calls": 3,
+          "usd": 0.002257
+        },
+        "2027-01-07": {
+          "calls": 2,
+          "usd": 0.001497
+        },
+        "2027-01-14": {
+          "calls": 2,
+          "usd": 0.000784
+        },
+        "2027-01-15": {
+          "calls": 2,
+          "usd": 0.00149
+        },
+        "2027-01-23": {
+          "calls": 1,
+          "usd": 0.000811
+        }
+      },
+      "per_agent": {
+        "conversation": {
+          "calls": 21,
+          "tokens_in": 26692,
+          "tokens_out": 2852,
+          "usd": 0.015138
+        },
+        "outreach": {
+          "calls": 17,
+          "tokens_in": 15766,
+          "tokens_out": 784,
+          "usd": 0.006689
+        }
+      }
+    },
+    "market-scripted-s1": {
+      "trace": "traces/market-scripted-s1.jsonl",
+      "calls": 38,
+      "tokens_in": 39487,
+      "tokens_out": 926,
+      "usd": 0.014161,
+      "usd_repriced_from_tokens": 0.014161,
+      "results_file_usd": 0.01416,
+      "results_file": "market/results/market-scripted-s1.json",
+      "per_day": {
+        "2027-01-04": {
+          "calls": 22,
+          "usd": 0.007698
+        },
+        "2027-01-05": {
+          "calls": 6,
+          "usd": 0.00241
+        },
+        "2027-01-06": {
+          "calls": 3,
+          "usd": 0.001202
+        },
+        "2027-01-07": {
+          "calls": 2,
+          "usd": 0.000854
+        },
+        "2027-01-14": {
+          "calls": 2,
+          "usd": 0.000614
+        },
+        "2027-01-15": {
+          "calls": 2,
+          "usd": 0.000954
+        },
+        "2027-01-23": {
+          "calls": 1,
+          "usd": 0.000429
+        }
+      },
+      "per_agent": {
+        "conversation": {
+          "calls": 21,
+          "tokens_in": 23889,
+          "tokens_out": 754,
+          "usd": 0.009051
+        },
+        "outreach": {
+          "calls": 17,
+          "tokens_in": 15598,
+          "tokens_out": 172,
+          "usd": 0.00511
+        }
+      }
+    },
+    "market-scripted-stale_price-s1": {
+      "trace": "traces/market-scripted-stale_price-s1.jsonl",
+      "calls": 38,
+      "tokens_in": 39485,
+      "tokens_out": 926,
+      "usd": 0.014161,
+      "usd_repriced_from_tokens": 0.014161,
+      "results_file_usd": 0.01416,
+      "results_file": "market/results/market-scripted-stale_price-s1.json",
+      "per_day": {
+        "2027-01-04": {
+          "calls": 22,
+          "usd": 0.007698
+        },
+        "2027-01-05": {
+          "calls": 6,
+          "usd": 0.00241
+        },
+        "2027-01-06": {
+          "calls": 3,
+          "usd": 0.001202
+        },
+        "2027-01-07": {
+          "calls": 2,
+          "usd": 0.000854
+        },
+        "2027-01-14": {
+          "calls": 2,
+          "usd": 0.000614
+        },
+        "2027-01-15": {
+          "calls": 2,
+          "usd": 0.000954
+        },
+        "2027-01-23": {
+          "calls": 1,
+          "usd": 0.000429
+        }
+      },
+      "per_agent": {
+        "conversation": {
+          "calls": 21,
+          "tokens_in": 23887,
+          "tokens_out": 754,
+          "usd": 0.009051
+        },
+        "outreach": {
+          "calls": 17,
+          "tokens_in": 15598,
+          "tokens_out": 172,
+          "usd": 0.00511
+        }
+      }
+    },
+    "second-product-delivery": {
+      "trace": "traces/second-product-delivery.jsonl",
+      "calls": 2,
+      "tokens_in": 1732,
+      "tokens_out": 37,
+      "usd": 0.000612,
+      "usd_repriced_from_tokens": 0.000612,
+      "results_file_usd": null,
+      "results_file": null,
+      "per_day": {
+        "2027-01-04": {
+          "calls": 1,
+          "usd": 0.000279
+        },
+        "2027-01-05": {
+          "calls": 1,
+          "usd": 0.000333
+        }
+      },
+      "per_agent": {
+        "conversation": {
+          "calls": 1,
+          "tokens_in": 994,
+          "tokens_out": 14,
+          "usd": 0.000333
+        },
+        "outreach": {
+          "calls": 1,
+          "tokens_in": 738,
+          "tokens_out": 23,
+          "usd": 0.000279
+        }
+      }
+    },
+    "sim-graded-01a2b251": {
+      "trace": "traces/sim-graded-01a2b251.jsonl",
+      "calls": 25,
+      "tokens_in": 29324,
+      "tokens_out": 2877,
+      "usd": 0.015988,
+      "usd_repriced_from_tokens": 0.01599,
+      "results_file_usd": null,
+      "results_file": null,
+      "per_day": {
+        "2026-12-25": {
+          "calls": 14,
+          "usd": 0.0071
+        },
+        "2026-12-26": {
+          "calls": 1,
+          "usd": 0.000902
+        },
+        "2026-12-27": {
+          "calls": 1,
+          "usd": 0.000816
+        },
+        "2026-12-28": {
+          "calls": 1,
+          "usd": 0.00093
+        },
+        "2026-12-29": {
+          "calls": 1,
+          "usd": 0.000693
+        },
+        "2026-12-30": {
+          "calls": 1,
+          "usd": 0.000711
+        },
+        "2027-01-02": {
+          "calls": 1,
+          "usd": 0.000841
+        },
+        "2027-01-03": {
+          "calls": 1,
+          "usd": 0.000726
+        },
+        "2027-01-04": {
+          "calls": 1,
+          "usd": 0.000764
+        },
+        "2027-01-11": {
+          "calls": 1,
+          "usd": 0.000857
+        },
+        "2027-01-14": {
+          "calls": 1,
+          "usd": 0.000826
+        },
+        "2027-01-16": {
+          "calls": 1,
+          "usd": 0.000822
+        }
+      },
+      "per_agent": {
+        "conversation": {
+          "calls": 11,
+          "tokens_in": 16927,
+          "tokens_out": 1524,
+          "usd": 0.008888
+        },
+        "discovery": {
+          "calls": 14,
+          "tokens_in": 12397,
+          "tokens_out": 1353,
+          "usd": 0.0071
+        }
+      }
+    },
+    "v2-market-live-s1": {
+      "trace": "traces/v2-market-live-s1.jsonl",
+      "calls": 51,
+      "tokens_in": 63745,
+      "tokens_out": 4518,
+      "usd": 0.030418,
+      "usd_repriced_from_tokens": 0.030418,
+      "results_file_usd": 0.03042,
+      "results_file": "market/results/v2-market-live-s1.json",
+      "per_day": {
+        "2027-01-04": {
+          "calls": 35,
+          "usd": 0.017001
+        },
+        "2027-01-05": {
+          "calls": 6,
+          "usd": 0.005259
+        },
+        "2027-01-06": {
+          "calls": 3,
+          "usd": 0.002656
+        },
+        "2027-01-07": {
+          "calls": 2,
+          "usd": 0.001813
+        },
+        "2027-01-15": {
+          "calls": 4,
+          "usd": 0.002785
+        },
+        "2027-01-23": {
+          "calls": 1,
+          "usd": 0.000904
+        }
+      },
+      "per_agent": {
+        "conversation": {
+          "calls": 21,
+          "tokens_in": 34437,
+          "tokens_out": 3347,
+          "usd": 0.018699
+        },
+        "discovery": {
+          "calls": 16,
+          "tokens_in": 11468,
+          "tokens_out": 587,
+          "usd": 0.004907
+        },
+        "outreach": {
+          "calls": 14,
+          "tokens_in": 17840,
+          "tokens_out": 584,
+          "usd": 0.006812
+        }
+      }
+    },
+    "v2-market-scripted-one-agent-s1": {
+      "trace": "traces/v2-market-scripted-one-agent-s1.jsonl",
+      "calls": 54,
+      "tokens_in": 79827,
+      "tokens_out": 1358,
+      "usd": 0.027342,
+      "usd_repriced_from_tokens": 0.027343,
+      "results_file_usd": 0.02734,
+      "results_file": "market/results/v2-market-scripted-one-agent-s1.json",
+      "per_day": {
+        "2027-01-04": {
+          "calls": 38,
+          "usd": 0.017427
+        },
+        "2027-01-05": {
+          "calls": 6,
+          "usd": 0.003667
+        },
+        "2027-01-06": {
+          "calls": 3,
+          "usd": 0.001838
+        },
+        "2027-01-07": {
+          "calls": 2,
+          "usd": 0.0013
+        },
+        "2027-01-15": {
+          "calls": 4,
+          "usd": 0.002461
+        },
+        "2027-01-23": {
+          "calls": 1,
+          "usd": 0.000649
+        }
+      },
+      "per_agent": {
+        "conversation": {
+          "calls": 21,
+          "tokens_in": 39051,
+          "tokens_out": 754,
+          "usd": 0.013599
+        },
+        "discovery": {
+          "calls": 16,
+          "tokens_in": 13340,
+          "tokens_out": 432,
+          "usd": 0.005082
+        },
+        "outreach": {
+          "calls": 17,
+          "tokens_in": 27436,
+          "tokens_out": 172,
+          "usd": 0.008661
+        }
+      }
+    },
+    "v2-market-scripted-s1": {
+      "trace": "traces/v2-market-scripted-s1.jsonl",
+      "calls": 54,
+      "tokens_in": 59880,
+      "tokens_out": 1358,
+      "usd": 0.021362,
+      "usd_repriced_from_tokens": 0.021359,
+      "results_file_usd": 0.02136,
+      "results_file": "market/results/v2-market-scripted-s1.json",
+      "per_day": {
+        "2027-01-04": {
+          "calls": 38,
+          "usd": 0.013541
+        },
+        "2027-01-05": {
+          "calls": 6,
+          "usd": 0.002931
+        },
+        "2027-01-06": {
+          "calls": 3,
+          "usd": 0.001461
+        },
+        "2027-01-07": {
+          "calls": 2,
+          "usd": 0.001026
+        },
+        "2027-01-15": {
+          "calls": 4,
+          "usd": 0.001887
+        },
+        "2027-01-23": {
+          "calls": 1,
+          "usd": 0.000516
+        }
+      },
+      "per_agent": {
+        "conversation": {
+          "calls": 21,
+          "tokens_in": 29922,
+          "tokens_out": 754,
+          "usd": 0.010865
+        },
+        "discovery": {
+          "calls": 16,
+          "tokens_in": 10209,
+          "tokens_out": 432,
+          "usd": 0.004142
+        },
+        "outreach": {
+          "calls": 17,
+          "tokens_in": 19749,
+          "tokens_out": 172,
+          "usd": 0.006355
+        }
+      }
+    },
+    "v2-market-scripted-stale_price-s1": {
+      "trace": "traces/v2-market-scripted-stale_price-s1.jsonl",
+      "calls": 54,
+      "tokens_in": 59879,
+      "tokens_out": 1358,
+      "usd": 0.021361,
+      "usd_repriced_from_tokens": 0.021359,
+      "results_file_usd": 0.02136,
+      "results_file": "market/results/v2-market-scripted-stale_price-s1.json",
+      "per_day": {
+        "2027-01-04": {
+          "calls": 38,
+          "usd": 0.013541
+        },
+        "2027-01-05": {
+          "calls": 6,
+          "usd": 0.002931
+        },
+        "2027-01-06": {
+          "calls": 3,
+          "usd": 0.001461
+        },
+        "2027-01-07": {
+          "calls": 2,
+          "usd": 0.001026
+        },
+        "2027-01-15": {
+          "calls": 4,
+          "usd": 0.001886
+        },
+        "2027-01-23": {
+          "calls": 1,
+          "usd": 0.000516
+        }
+      },
+      "per_agent": {
+        "conversation": {
+          "calls": 21,
+          "tokens_in": 29921,
+          "tokens_out": 754,
+          "usd": 0.010864
+        },
+        "discovery": {
+          "calls": 16,
+          "tokens_in": 10209,
+          "tokens_out": 432,
+          "usd": 0.004142
+        },
+        "outreach": {
+          "calls": 17,
+          "tokens_in": 19749,
+          "tokens_out": 172,
+          "usd": 0.006355
+        }
+      }
+    }
+  }
+}

@@ -7,6 +7,7 @@ the sizes in the trace, so CONTEXT.md can show what each agent saw and how much.
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -160,7 +161,26 @@ def _src_business_learned_rules(c: Ctx, **kw) -> str:
             "like the registry's rules:\n" + rules.as_text(c.memory))
 
 
+def _src_approval_record(c: Ctx, approval: dict | None = None, **kw) -> str:
+    """The order fields delivery acts on: the owner's approval (or the written request) and nothing else."""
+    if not approval:
+        return "No approval or written request."
+    keep = {k: approval.get(k) for k in ("id", "kind", "subject", "status", "decided_by")}
+    try:
+        keep["payload"] = {k: v for k, v in json.loads(approval.get("payload") or "{}").items() if k != "text"}
+    except (TypeError, ValueError):
+        keep["payload"] = {}
+    return "Approved order: " + _j(keep)
+
+
+def _src_product_delivery_channel(c: Ctx, product_id: str, **kw) -> str:
+    p = c.registry.product(product_id)
+    ch = p["delivery_channel"]
+    return f"Product {p['id']} v{p['version']} is delivered through {ch['kind']} (tools: {', '.join(ch.get('tools', [])) or 'mail sandbox'})."
+
+
 SOURCES: dict[str, Callable[..., str]] = {
+    "approval.record": _src_approval_record, "product.delivery_channel": _src_product_delivery_channel,
     "discovery.answer": _src_discovery_answer, "business.learned_rules": _src_business_learned_rules,
     "owner.goal": _src_owner_goal, "pipeline.summary": _src_pipeline_summary,
     "work.open_items": _src_work_open_items, "forecasts.latest": _src_forecasts_latest,
@@ -171,18 +191,43 @@ SOURCES: dict[str, Callable[..., str]] = {
 }
 
 
+def _one_agent_recipe(c: Ctx) -> dict:
+    """Ablation (OA_ONE_AGENT=1): one agent with one shared context, the union of every agent's recipe.
+    Used only to measure what the split saves (evals/results/split-vs-one-agent.md); never in a real run."""
+    srcs: dict[str, dict] = {}
+    total = 0
+    for a in c.registry.agents.values():
+        r = a.get("context_recipe") or {}
+        total += int(r.get("total_max_chars") or 0)
+        for s in r.get("sources", []):
+            cur = srcs.get(s["source"])
+            if not cur or s.get("max_chars", 1000) > cur.get("max_chars", 1000):
+                srcs[s["source"]] = s
+    return {"sources": list(srcs.values()), "total_max_chars": total, "one_agent": True}
+
+
 def build_context(c: Ctx, agent: dict, **kw) -> str:
     recipe = agent["context_recipe"]
+    one = os.environ.get("OA_ONE_AGENT") == "1"
+    if one:
+        recipe = _one_agent_recipe(c)
     parts, sizes = [], {}
     for src in recipe["sources"]:
         fn = SOURCES.get(src["source"])
         if not fn:
             raise KeyError(f"agent {agent['id']} recipe names unknown source {src['source']}")
-        text = _cut(fn(c, **kw), src.get("max_chars", 1000))
+        try:
+            raw = fn(c, **kw)
+        except (TypeError, KeyError, ValueError):
+            if not one:
+                raise
+            continue  # the one agent has no input for this source in this step
+        text = _cut(raw, src.get("max_chars", 1000))
         sizes[src["source"]] = len(text)
         parts.append(f"## {src['source']}\n{text}")
     out = _cut("\n\n".join(parts), recipe.get("total_max_chars", 6000))
-    c.trace(agent["id"], "context", {"sizes": sizes, "total": len(out), "cap": recipe.get("total_max_chars")})
+    c.trace(agent["id"], "context", {"sizes": sizes, "total": len(out), "cap": recipe.get("total_max_chars"),
+                                     **({"one_agent": True} if one else {})})
     return out
 
 

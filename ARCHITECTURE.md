@@ -26,7 +26,9 @@ run. The lead routes it to one specialist; agents do not chat with each other. E
 tools, context recipe and memory scopes are set in `registries/agents/`. I used several agents
 where the tools and the context differ: the agent that reads a stranger's reply must not have the
 pilot-order tool, and the agent that plans the day must not see message bodies. Research and
-delivery use no model (`deterministic_only`); fit scoring and order placement are rules.
+delivery use no model (`deterministic_only`); fit scoring and order placement are rules. Against one agent with one shared context on the same
+market, the split sends a quarter fewer input tokens, and none of its 21 reply-reading calls carries other
+prospects' data, against all 21 ([split-vs-one-agent.md](evals/results/split-vs-one-agent.md)).
 
 ## Where each guarantee lives
 
@@ -51,9 +53,9 @@ delivery use no model (`deterministic_only`); fit scoring and order placement ar
 the file that enforces it), **product** (offer, evidence, limits, delivery channel, objections, and
 price lineage), **agent** (role, tools with tiers, model settings, context recipe, memory scopes,
 evals; `outreach` and `conversation` extend the abstract `_prospect-facing`), and **template**
-(approved messages with the slots a model may fill). Every trace and message records the version and
-hash of each entry in force. A price change during a run becomes a new product version, kept across
-restarts.
+(approved messages with the slots a model may fill). Each product names its delivery channel: the harness
+goes to the factory, the mutation report through `email-report` (`tests/test_second_product.py`). Every trace and message records the version and
+hash of each entry in force. A price change during a run becomes a new product version.
 
 ## Memory
 

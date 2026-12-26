@@ -11,8 +11,8 @@ trace (`step: context`). The sizes below come from those trace lines
 | Agent | Model | Why |
 |---|---|---|
 | research | none (`deterministic_only`) | fit is scored by rules from the prospect's facts and the product's fit signs, so the same facts always give the same score (`agents/research.py`) |
-| delivery | none (`deterministic_only`) | placing an approved order is a fixed procedure with an idempotent order id (`agents/delivery.py`) |
-| lead | none in practice | the entry allows a model, but routing, the daily plan and the forecast are rules today; its recipe below is **not yet built by any code path** |
+| delivery | none (`deterministic_only`) | placing an approved order is a fixed procedure with an idempotent order id (`agents/delivery.py`); its recipe is built before every order and traced (below) |
+| lead | none in practice | the entry allows a model, but routing, the daily plan and the forecast are rules today; its recipe is built at every forecast, traced, and attached to a goal-at-risk report to the owner (below) |
 | outreach | yes, one sentence | writes only the `fit_line` slot of an approved template; everything else is filled from the registry (`compose.py`) |
 | conversation | yes | classifies a reply and drafts an answer; the draft then goes through the policy gate |
 | discovery | yes, to read answers | the questions come from a fixed bank of topics, written by code; the model only reads rules out of an answer, and a rule it returns is kept only if most of its words are in the answer (`agents/discovery.py`, `_in_answer`) |
@@ -73,11 +73,39 @@ prospect-facing agents so their drafts start out right, but the gate enforces th
 - **An opted-out person.** After an opt-out the agents forget that person's facts, history and
   commitments (`memory.forget`); only the do-not-contact record stays.
 
-## Recipes not yet used
+## Lead and delivery: built and traced, no model
 
-The **lead** recipe (`owner.goal` 400, `pipeline.summary` 1,500, `work.open_items` 1,500,
-`forecasts.latest` 400; cap 4,000; message bodies, evidence text and drafts kept out) is written and
-its sources exist in `base.py`, but no code builds it yet, because the lead calls no model. The
-**delivery** recipe names `approval.record` and `product.delivery_channel`, which `base.py` does not
-implement; that is harmless only because delivery never builds a context. Both are listed in
-[CLAIMS.md](CLAIMS.md) as gaps.
+Both recipes are built by `build_context()` like the others, so their sizes are in the traces even
+though neither agent calls a model.
+
+| Agent | Sources (max chars) | Kept out | Measured (v2-market-scripted-s1) |
+|---|---|---|---|
+| lead | `owner.goal` 400, `pipeline.summary` 1,500, `work.open_items` 1,500, `forecasts.latest` 400; cap 4,000 | message bodies, evidence text, other agents' drafts | 28 builds (one per forecast), mean 671, max 685 |
+| delivery | `approval.record` 800 (the approval's id, kind, subject, status and order fields; the prospect's text is dropped), `product.delivery_channel` 300; cap 1,500 | conversation history, other prospects | 1 build (the one pilot), 363 |
+
+The lead's context goes to the owner with a goal-at-risk report (`agents/lead.py`, `forecast`), so the
+owner sees the same counts the lead judged by. Delivery builds its context before every order
+(`agents/delivery.py`, `place_pilot` and `place_list_price_pilot`); the second product's run shows it
+for an `email-report` order ([traces/second-product-delivery.jsonl](traces/second-product-delivery.jsonl), 320 chars).
+
+## One source for each shared fact
+
+| Fact | Its only source | Read through |
+|---|---|---|
+| a price | the current product version in `registries/products/` (an owner change makes a new version) | `product.offer` |
+| a claim | the product's evidence entries | `product.evidence` |
+| a learned rule | `business/rules/learned` in memory, with who said it and when | `business.learned_rules` |
+| free call slots | `business/calendar/free_slots` | `calendar.free_slots` |
+| a person's history and promises | that person's `prospect` memory | `prospect.file` |
+| an approval | the `approvals` table | `approval.record`, `work.open_items` |
+
+No agent keeps its own copy: each context is built from these at the moment of the call, and the gate
+checks prices and numbers against the same registry entries at queue time and again at send.
+
+## Split against one agent
+
+Run on the same scripted market with one shared context (the union of all recipes, `OA_ONE_AGENT=1`),
+the agent sent 1.33 times the input tokens and cost 1.28 times as much, and all 21 calls that read a
+prospect's reply also carried pipeline-wide data (other prospects' statuses, open approvals), against 0
+with the split. End states were equal, which the scripted model makes true by construction
+([evals/results/split-vs-one-agent.md](evals/results/split-vs-one-agent.md)).

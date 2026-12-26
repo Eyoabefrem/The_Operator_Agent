@@ -10,7 +10,7 @@ import re
 import json
 
 from ..policy import Action
-from .base import Ctx
+from .base import Ctx, build_context
 
 AGENT = "delivery"
 
@@ -34,6 +34,32 @@ class LocalFactory:
         return {"order_id": order_id, "state": rows[0]["status"] if rows else "unknown"}
 
 
+class EmailReportChannel:
+    """The `email-report` channel of a product entry (mutation-report): the order is recorded in this
+    agent's own store, idempotent by order id, and the customer is told by mail through the outbox, so
+    the gate checks that message again at send and it reaches only the mail sandbox. The report itself
+    is the owner's work; nothing here claims it is done."""
+    kind = "email-report"
+
+    def __init__(self, store):
+        self.s = store
+        self.s.db.execute("CREATE TABLE IF NOT EXISTS report_orders (order_id TEXT PRIMARY KEY, payload TEXT, status TEXT)")
+
+    def submit_order(self, order: dict) -> dict:
+        rows = self.s.q("SELECT status FROM report_orders WHERE order_id=?", (order["order_id"],))
+        if rows:
+            return {"order_id": order["order_id"], "status": rows[0]["status"], "duplicate": True, "via": self.kind}
+        self.s.x("INSERT INTO report_orders VALUES(?,?,?)", (order["order_id"], json.dumps(order), "accepted"))
+        return {"order_id": order["order_id"], "status": "accepted", "duplicate": False, "via": self.kind}
+
+
+def _channel(c: Ctx, kind: str):
+    ch = c.channels.get(kind)
+    if ch is None and kind == "email-report":
+        ch = c.channels[kind] = EmailReportChannel(c.store)
+    return ch
+
+
 def place_pilot(c: Ctx, approval: dict) -> dict:
     pid = approval["subject"]
     payload = json.loads(approval["payload"])
@@ -45,12 +71,16 @@ def place_pilot(c: Ctx, approval: dict) -> dict:
     d = c.decide(action)
     if not d.allowed:
         return {"result": "refused", "rules": d.rules, "reasons": d.reasons}
-    channel = c.channels.get(product["delivery_channel"]["kind"])
+    kind = product["delivery_channel"]["kind"]
+    channel = _channel(c, kind)
     if channel is None:
-        c.tell_owner(AGENT, "blocked", f"No {product['delivery_channel']['kind']} channel is connected; pilot for {pid} not placed.")
+        c.tell_owner(AGENT, "blocked", f"No {kind} channel is connected; pilot for {pid} not placed.")
         return {"result": "no_channel"}
-    pilot = product["offer"]["pilot"]
     company = c.company(person.get("company_id", ""))
+    build_context(c, c.registry.agents[AGENT], approval=approval, product_id=product_id)
+    if kind == "email-report":
+        return _order_report(c, pid, product, person, company, approval, payload)
+    pilot = product["offer"]["pilot"]
     # Field names of Factory contract v1 (order_id, run_id, kind, product_id, client_name, request_text,
     # virtual_now); the world tool's schema decides which of them it takes (world.fit_args).
     order = {"order_id": f"pilot-{pid}", "run_id": c.store.flag("open_run") or c.session_id, "kind": "change",
@@ -72,6 +102,24 @@ def place_pilot(c: Ctx, approval: dict) -> dict:
     return _submit(c, pid)
 
 
+def _order_report(c: Ctx, pid: str, product: dict, person: dict, company: dict, approval: dict, payload: dict) -> dict:
+    """An approved order of a product whose channel is `email-report`: one report at the unit price."""
+    offer = product["offer"]
+    order = {"order_id": f"report-{pid}", "run_id": c.store.flag("open_run") or c.session_id, "kind": "report",
+             "product_id": product["id"], "client_name": company.get("name") or person.get("company_id"),
+             "request_text": f"{product['name']} for {company.get('name') or 'the client'}, one {offer['unit']} at "
+                             f"{offer['currency']} {offer['unit_price']:,}, as approved by the owner ({approval['id']}).",
+             "virtual_now": c.at, "contact": person.get("email") or pid, "approval_id": approval["id"],
+             "product_version": product["version"], "lead_id": person.get("company_id"),
+             "price": {"currency": offer["currency"], "amount": offer["unit_price"]},
+             "price_cents": int(round(float(offer["unit_price"]) * 100))}
+    c.store.x("UPDATE approvals SET status='used' WHERE id=? AND status='approved'", (approval["id"],))
+    c.memory.remember("work", pid, "order_pending", {"order": order, "channel": "email-report",
+                                                     "product": product["id"], "attempts": 0},
+                      source=approval["id"], at=c.at)
+    return _submit(c, pid)
+
+
 def place_list_price_pilot(c: Ctx, pid: str, product_id: str, *, inbound_id: str, start_week: str | None,
                            ops_objection: str | None = None) -> dict:
     """R5 (v2): the prospect asked in writing for a pilot at the current list price. No approval is
@@ -88,6 +136,9 @@ def place_list_price_pilot(c: Ctx, pid: str, product_id: str, *, inbound_id: str
     if c.memory.get("work", pid, "order") or c.memory.get("work", pid, "order_pending"):
         return {"result": "already_ordered"}
     company = c.company(person.get("company_id", ""))
+    build_context(c, c.registry.agents[AGENT], product_id=product_id,
+                  approval={"id": inbound_id, "kind": "written_request (R5 v2, no approval needed)", "subject": pid,
+                            "status": "list price", "payload": json.dumps({"product": product_id, "start_week": start_week})})
     order = {"order_id": f"pilot-{pid}", "run_id": c.store.flag("open_run") or c.session_id, "kind": "new_product",
              "product_id": product_id, "client_name": company.get("name") or person.get("company_id"),
              "request_text": (f"Pilot of {product['name']} for {company.get('name') or 'the client'} at the current list price, "
@@ -110,7 +161,7 @@ def _submit(c: Ctx, pid: str) -> dict:
     if not pend:
         return {"result": "nothing_pending"}
     order = pend["order"]
-    channel = c.channels.get(pend["channel"])
+    channel = _channel(c, pend["channel"])
     if channel is None:
         c.tell_owner(AGENT, "blocked", f"No {pend['channel']} channel is connected; pilot for {pid} not placed yet.")
         return {"result": "no_channel"}
@@ -157,14 +208,21 @@ STATE_WORDS = {
 }
 
 
+REPORT_WORDS = {
+    "ordered": "your check-coverage report is ordered. Please send the Python module and its tests; "
+               "the report listing which planted bugs your tests missed comes to you by email",
+}
+
+
 def _tell_customer(c: Ctx, pid: str, product_id: str, state: str) -> dict:
     """Keep the customer informed: one short, number-free update per order state (key status:<p>:<state>)."""
-    words = STATE_WORDS.get(state)
+    report = c.registry.product(product_id)["delivery_channel"]["kind"] == "email-report"
+    words = (REPORT_WORDS if report else STATE_WORDS).get(state)
     if not words:
         return {"result": "no_update_for_state", "state": state}
     person = c.person(pid)
     first = (person.get("name") or "there").split(" ")[0]
-    msg = {"kind": "reply", "subject": "Your pilot: an update",
+    msg = {"kind": "reply", "subject": "Your report: an update" if report else "Your pilot: an update",
            "body": f"Hello {first},\n\nA short update: {words}. I will write again when it moves on.\n\n"
                    f"{c.registry.owner.get('signature', c.registry.owner.get('business_name', ''))}"}
     from ..outbox import idem_key
@@ -186,7 +244,7 @@ def heartbeat(c: Ctx) -> list[dict]:
             out.append({"person": pid, **_submit(c, pid)})
             continue
         order = c.memory.get("work", pid, "order")
-        if not order or order.get("state") in ("live", "failed"):
+        if not order or order.get("state") in ("live", "failed") or order.get("via") == "email-report":
             continue
         channel = next((ch for ch in c.channels.values() if hasattr(ch, "order_status")), None)
         if channel is None:

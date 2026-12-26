@@ -47,7 +47,7 @@ Entry `registries/products/delivery-harness.yaml`, version 2, status **live**.
 - No large migrations or rewrites; it works one small change at a time.
 - Each accepted change still needs a named person on the client's side to accept it.
 
-**Delivery channel.** `factory-contract-v1` (describe, submit_order, order_status). Pilot orders are placed only after the owner approves them.
+**Delivery channel.** `factory-contract-v1` (describe, submit_order, order_status). A pilot order is placed after the owner approves it, or, at the current list price, when the prospect asked for it in writing (R5 v2).
 
 **Capacity.** 1 at a time, lead time 2 days.
 

@@ -439,8 +439,8 @@ class Policy:
         if not rows or rows[0]["status"] != "approved" or rows[0]["kind"] != "pilot_order" or rows[0]["subject"] != a.person_id:
             d.raise_to("wait_for_owner", "R5", "a pilot order runs only with the owner's approval for this person")
             return
-        if product["delivery_channel"]["kind"] != "factory-contract-v1":
-            d.raise_to("never", "R5", f"{product['id']} is not delivered through a factory channel")
+        if product["delivery_channel"]["kind"] not in ("factory-contract-v1", "email-report"):
+            d.raise_to("never", "R5", f"{product['id']} has no delivery channel this agent can use")
             return
         # Approved: the approval itself is the owner's yes, so the order may run.
         d.tier = "act_and_tell"

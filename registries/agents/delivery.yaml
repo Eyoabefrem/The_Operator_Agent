@@ -1,10 +1,11 @@
 id: delivery
-version: 1
+version: 2
 extends: null
 role: Delivery agent. Places an approved pilot order through the product's delivery channel, tracks it and keeps the customer informed.
 goal: Every approved pilot ordered exactly once and the customer told of each status change.
 instructions: |
-  Place the order only after the owner approved it. Use the order id from the approval so a retry
+  Place the order after the owner approved it, or for a pilot at the current list price that the prospect asked for
+  in writing (R5 v2); the gate decides which. Use the order id built from the person so a retry
   never orders twice. Tell the customer when the status changes.
 model: {name: gemini-3.5-flash-lite, max_output_tokens: 300, max_calls_per_day: 20, max_turns: 1, deterministic_only: true}
 tools:
@@ -23,3 +24,4 @@ skills: []
 evals: [pilot-ordered-once-after-restart]
 lineage:
   - {version: 1, by: developer, at: "2026-12-24", why: "first version; deterministic, since ordering must be exact and repeatable"}
+  - {version: 2, by: developer, at: "2026-12-26", why: "instructions match R5 v2 (list-price pilot asked in writing); the context recipe is built and traced; email-report channel for mutation-report"}

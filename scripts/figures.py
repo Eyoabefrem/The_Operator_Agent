@@ -16,7 +16,7 @@ RUNS = ["market-scripted-s1", "market-live-s1", "market-scripted-stale_price-s1"
         "v2-market-live-s1", "before-fix21-market-live-s1"]
 BEFORE = {"before-fix10-market-live-s1": "market/results/before-fix10-market-live-s1.json"}
 EVALS = ["final-scripted-k1", "final-live-k3", "before-s3b", "after-s3b", "final-live-k3-after-s3b",
-         "before-r6b", "after-r6b", "final-live-k3-final", "before-market-week", "v2-scripted-k3"]
+         "before-r6b", "after-r6b", "final-live-k3-final", "before-market-week", "v2-scripted-k3", "final-code-live-k3"]
 
 
 def run_figures(run: str) -> dict:

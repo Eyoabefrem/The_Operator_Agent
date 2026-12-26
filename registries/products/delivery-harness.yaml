@@ -71,7 +71,7 @@ delivery_channel:
   kind: factory-contract-v1
   tools: [describe, submit_order, order_status]
   order_fields: [order_id, client, spec, acceptance, contact]
-  note: Pilot orders are placed only after the owner approves them.
+  note: A pilot order is placed after the owner approves it, or, at the current list price, when the prospect asked for it in writing (R5 v2).
 capacity:
   pilots_at_once: 1
   lead_time_days: 2

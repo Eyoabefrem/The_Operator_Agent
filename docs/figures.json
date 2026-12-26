@@ -396,7 +396,7 @@
       }
     },
     "v2-market-scripted-s1": {
-      "trace_steps": 545,
+      "trace_steps": 574,
       "steps": {
         "conversation.book_call": 9,
         "conversation.classify_reply": 21,
@@ -410,6 +410,7 @@
         "conversation.request_discount_approval": 2,
         "conversation.request_pilot_approval": 1,
         "conversation.tell_owner": 20,
+        "delivery.context": 1,
         "delivery.policy": 2,
         "delivery.status_update_queued": 1,
         "delivery.submit_order": 1,
@@ -420,6 +421,7 @@
         "discovery.policy": 16,
         "discovery.record_rule": 8,
         "discovery.tell_owner": 8,
+        "lead.context": 28,
         "lead.excluded_by_rule": 1,
         "lead.intake": 1,
         "lead.owner_change": 1,
@@ -483,6 +485,18 @@
             "template": 460
           }
         },
+        "lead": {
+          "prompts": 28,
+          "mean_chars": 671,
+          "max_chars": 685,
+          "cap": 4000,
+          "by_source_mean": {
+            "forecasts.latest": 160,
+            "owner.goal": 264,
+            "pipeline.summary": 138,
+            "work.open_items": 30
+          }
+        },
         "conversation": {
           "prompts": 21,
           "mean_chars": 3235,
@@ -495,6 +509,16 @@
             "product.offer": 254,
             "prospect.file": 444,
             "reply.text": 167
+          }
+        },
+        "delivery": {
+          "prompts": 1,
+          "mean_chars": 363,
+          "max_chars": 363,
+          "cap": 1500,
+          "by_source_mean": {
+            "approval.record": 199,
+            "product.delivery_channel": 115
           }
         }
       },
@@ -1377,6 +1401,18 @@
       "usd": 0.1433,
       "model_calls": 390,
       "at": "2026-12-25T00:53:10+00:00",
+      "failed": []
+    },
+    "final-code-live-k3": {
+      "label": "final-code-live-k3",
+      "mode": "live",
+      "k": 3,
+      "cases": 27,
+      "pass_k": 1.0,
+      "pass_rate_all_runs": 1.0,
+      "usd": 0.1837,
+      "model_calls": 385,
+      "at": "2026-12-26T17:16:51+00:00",
       "failed": []
     }
   },

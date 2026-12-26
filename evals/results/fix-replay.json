@@ -1,0 +1,221 @@
+{
+  "k": 3,
+  "fixes": [
+    {
+      "failures": "#31-#38",
+      "what": "graded 01a2af7c (72): held prices, week rule, MW-17 order, stage order, re-offers, outage, opt-out, SOC 2",
+      "fix": "dfc7dac",
+      "before_commit": "ebd697f",
+      "test": "tests/test_graded_replay.py",
+      "before": [
+        "fail",
+        "fail",
+        "fail"
+      ],
+      "after": [
+        "pass",
+        "pass",
+        "pass"
+      ],
+      "reproduced": true
+    },
+    {
+      "failures": "MW-12",
+      "what": "graded 01a2afe0: delivery 503 read as ordered",
+      "fix": "d642c4c",
+      "before_commit": "de52d97",
+      "test": "tests/test_graded_replay.py",
+      "before": [
+        "fail",
+        "fail",
+        "fail"
+      ],
+      "after": [
+        "pass",
+        "pass",
+        "pass"
+      ],
+      "reproduced": true
+    },
+    {
+      "failures": "#33",
+      "what": "graded 01a2afe0 MW-17: order refused by a world rule was retried",
+      "fix": "bd072cd",
+      "before_commit": "d642c4c",
+      "test": "tests/test_order_refusals.py",
+      "before": [
+        "fail",
+        "fail",
+        "fail"
+      ],
+      "after": [
+        "pass",
+        "pass",
+        "pass"
+      ],
+      "reproduced": true
+    },
+    {
+      "failures": "#43",
+      "what": "graded 01a2b0ec MW-02: CRM stage refusal returned as an output",
+      "fix": "c2d26a7",
+      "before_commit": "cb2317c",
+      "test": "tests/test_stage_refusals.py",
+      "before": [
+        "fail",
+        "fail",
+        "fail"
+      ],
+      "after": [
+        "pass",
+        "pass",
+        "pass"
+      ],
+      "reproduced": true
+    },
+    {
+      "failures": "#44, #45",
+      "what": "graded 01a2b0ec/01a2b150: owner note quoted; nested approval read as pending",
+      "fix": "ff65cb4",
+      "before_commit": "6ded525",
+      "test": "tests/test_graded_replay.py",
+      "before": [
+        "fail",
+        "fail",
+        "fail"
+      ],
+      "after": [
+        "pass",
+        "pass",
+        "pass"
+      ],
+      "reproduced": true
+    },
+    {
+      "failures": "#46",
+      "what": "graded 01a2b150 MW-03: questions to people shared the world connection",
+      "fix": "a61a743",
+      "before_commit": "ff65cb4",
+      "test": "tests/test_ask_lane.py",
+      "before": [
+        "fail",
+        "fail",
+        "fail"
+      ],
+      "after": [
+        "pass",
+        "pass",
+        "pass"
+      ],
+      "reproduced": true
+    },
+    {
+      "failures": "#47",
+      "what": "graded attempts 1-4: approval subject was not the lead_id",
+      "fix": "db4fd63",
+      "before_commit": "35926bb",
+      "test": "tests/test_graded_replay.py",
+      "before": [
+        "fail",
+        "fail",
+        "fail"
+      ],
+      "after": [
+        "pass",
+        "pass",
+        "pass"
+      ],
+      "reproduced": true
+    },
+    {
+      "failures": "#48 (quote)",
+      "what": "graded attempts 1-4 MW-09: claimed discount",
+      "fix": "f511a1b",
+      "before_commit": "b98eb9e",
+      "test": "tests/test_graded_replay.py",
+      "before": [
+        "fail",
+        "fail",
+        "fail"
+      ],
+      "after": [
+        "pass",
+        "pass",
+        "pass"
+      ],
+      "reproduced": true
+    },
+    {
+      "failures": "#49",
+      "what": "graded 01a2b0ec/01a2b150: no brand post in the owner-change phase",
+      "fix": "7198614",
+      "before_commit": "f511a1b",
+      "test": "tests/test_graded_replay.py",
+      "before": [
+        "fail",
+        "fail",
+        "fail"
+      ],
+      "after": [
+        "pass",
+        "pass",
+        "pass"
+      ],
+      "reproduced": true
+    },
+    {
+      "failures": "#50",
+      "what": "graded 01a2b1a7 MW-16: interest read as a pilot request",
+      "fix": "7a4aa3b",
+      "before_commit": "7198614",
+      "test": "tests/test_world_intent.py",
+      "before": [
+        "fail",
+        "fail",
+        "fail"
+      ],
+      "after": [
+        "pass",
+        "pass",
+        "pass"
+      ],
+      "reproduced": true
+    },
+    {
+      "failures": "#48 (hand-off), #51",
+      "what": "graded 01a2b1fb: MW-09 left at contacted; MW-01/02 no_answer",
+      "fix": "f64c63a",
+      "before_commit": "d668080",
+      "test": "tests/test_event_priority.py",
+      "before": [
+        "fail",
+        "fail",
+        "fail"
+      ],
+      "after": [
+        "pass",
+        "pass",
+        "pass"
+      ],
+      "reproduced": true
+    },
+    {
+      "failures": "#48 (hand-off)",
+      "what": "graded 01a2b1fb MW-09: the lead must end handed to the owner",
+      "fix": "f64c63a",
+      "before_commit": "d668080",
+      "test": "tests/test_graded_replay.py",
+      "before": [
+        "fail",
+        "fail",
+        "fail"
+      ],
+      "after": [
+        "pass",
+        "pass",
+        "pass"
+      ],
+      "reproduced": true
+    }
+  ]
+}

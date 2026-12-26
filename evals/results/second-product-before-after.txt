@@ -1,0 +1,11 @@
+tests/test_second_product.py on 6178e77 (before the email-report path):
+E       AssertionError: assert ('pilot_order' == 'pilot_order'
+E         
+E           pilot_order and 'approved' == 'used'
+E         
+E         - used
+E         + approved)
+1 failed
+
+the same test after (this commit):
+1 passed in 0.50s

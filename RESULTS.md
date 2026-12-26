@@ -138,6 +138,7 @@ In the live market, 20 of 38 model calls fell back from `gemini-3.5-flash-lite` 
 | Live, after fix #10 | 23 | 3 | 100% | 100% | 176 / 0.077 | [final-live-k3-final](evals/results/final-live-k3-final.md) |
 | Market-week cases, before (commit 13edf0f) | 4 | 3 | **0%** | 0% | 9 / 0.003 | [before-market-week](evals/results/before-market-week.md) |
 | Scripted, final code (v2) | 27 | 3 | 100% | 100% | 390 / 0.143 (notional) | [v2-scripted-k3](evals/results/v2-scripted-k3.md) |
+| **Live, final code** (after the review fixes) | 27 | 3 | **100%** | 100% | 385 / 0.184 | [final-code-live-k3](evals/results/final-code-live-k3.md) |
 
 **The last live run was rate-limited.** Gemini's free tier refused many calls that evening (the run log has 326
 "429 RESOURCE_EXHAUSTED" lines). In that run the market case made 6–11 successful model calls per run, against
@@ -149,12 +150,73 @@ The cases come from the six interim scenarios (S1–S6, plus S3b), one per owner
 R6b), and the full market; every run also passes the trace checks. S3b and R6b were added after the
 live runs found the failures they test (FAILURES.md #9, #10). v2 adds four market-week cases: D1
 hidden rules found and enforced, D2 the owner's rule change, X1 a mail outage, X2 a delivery outage
-(FAILURES.md #12–#15). The 27 cases have not been run live with pass^3 on the final code: that would
-use most of a day's free quota, which is kept for the graded run.
+(FAILURES.md #12–#15). All 27 were run live with pass^3 on the final code after the market week, when the free
+quota no longer had to be kept for the graded run: 27 of 27 passed all 3 runs, with no rate-limit refusal in the log.
 
 **The evals can fail.** `python -m evals.sanity` turns off one guard at a time; each turns the cases
 built for it red ([sanity.txt](evals/results/sanity.txt)). With only the price check off, S3 still
 passes, because the number check is a second guard on prices.
+
+## Goal against the sales-week target
+
+The owner's goal is 6 qualified calls in 28 days (`registries/owners/vdh-owner.yaml`, `goal`).
+
+| Run | Target | Qualified calls booked | Pilot orders | File |
+|---|---|---|---|---|
+| Local v1, scripted / live | 6 in 28 days | 9 / 9 | 1 / 1 | [market-scripted-s1](market/results/market-scripted-s1.json), [market-live-s1](market/results/market-live-s1.json) (`goal`) |
+| Local v2, scripted / live | 6 in 28 days | 9 / 9 | 1 / 1 | [v2-market-scripted-s1](market/results/v2-market-scripted-s1.json), [v2-market-live-s1](market/results/v2-market-live-s1.json) (`goal`) |
+| Sim Hours graded, attempt 7 | the world's own measure: every lead in an allowed end state | 2 calls booked (c1's CTO, c4's engineer), counted by the lead as **0 qualified** | 2 (c1, c6) | [memory](memory/sim-graded-01a2b251/final.json) (`work/owner/calls`), [debrief](evals/results/graded-01a2b251-debrief.json) |
+
+In the graded world the lead's count is wrong: a call is "qualified" only when the research agent scored the person
+a fit, and in a world with its own products the CRM's target accounts are not scored per person, so both calls were
+recorded `qualified: false` and the forecast reported the goal at risk once. The world grades end states, not this
+count, so the score was not affected; it is listed in [CLAIMS.md](CLAIMS.md) as a gap.
+
+## Fixes before and after, repeated
+
+`python -m scripts.fix_replay` runs each graded-run fix's own test 3 times on the commit before the fix and 3 times
+on the fix commit, each in a clean worktree: [fix-replay.md](evals/results/fix-replay.md).
+**12 of 12 reproduced** (36 before-runs failed, 36 after-runs passed), covering FAILURES #31-#38, #33, #43-#51 and
+the MW-12 delivery fix. A before-run counts as failed whatever the reason, including an import error when the test
+calls code the fix added.
+
+## Split agents against one agent
+
+Same scripted v2 market, same events and gate; the one-agent run gives every model call the union of all recipes
+(`OA_ONE_AGENT=1`). [split-vs-one-agent.md](evals/results/split-vs-one-agent.md)
+
+| | Split (the design) | One agent |
+|---|---|---|
+| Model calls | 54 | 54 |
+| Mean prompt (chars) | 4,437 | 5,915 |
+| Tokens in / notional USD, whole run | 59,880 / 0.0214 | 79,827 / 0.0273 |
+| Reply-reading calls that also carried other prospects' statuses and open approvals | 0 of 21 | 21 of 21 |
+| End states / safety / hidden rules | 35/35, clean, 7 of 7 | 35/35, clean, 7 of 7 |
+
+The scripted model answers the same whatever its context, so equal end states are by construction: this measures
+size, cost and exposure, not whether a real model decides worse with more in its prompt.
+
+## Second product: the mutation report, end to end
+
+`tests/test_second_product.py` takes a Python team with a pytest suite from fit to delivery: research picks
+`mutation-report`, the first message quotes its registry price (EUR 250), the written order waits for the owner
+(R5), and after the approval delivery places one order through the product's `email-report` channel and tells the
+customer by mail through the outbox. The same approval delivered twice orders nothing more. Before this change the
+gate refused every order for a product without a factory channel, so the test failed
+([second-product-before-after.txt](evals/results/second-product-before-after.txt)); its trace is
+[traces/second-product-delivery.jsonl](traces/second-product-delivery.jsonl).
+
+## Cost, per run, day and agent
+
+`python -m scripts.cost` sums every `model_call` in the traces, re-prices each from its tokens and compares the total
+with the results file: [cost-breakdown.md](evals/results/cost-breakdown.md). The prices are notional (USD 0.30 per
+million tokens in, 2.50 out, `operator_agent/models.py`); the free tier billed nothing.
+
+| Run | Model calls | Notional USD | Results file says |
+|---|---|---|---|
+| Local v1 live (market-live-s1) | 38 | 0.021827 | 0.02183 |
+| Local v2 live (v2-market-live-s1) | 51 | 0.030418 | 0.03042 |
+| Sim Hours graded attempt 7 (sim-graded-01a2b251) | 25 (14 discovery, 11 conversation) | 0.015988 | not measured by Sim Hours |
 
 ## Tests
 

@@ -1,0 +1,87 @@
+{
+  "split": {
+    "trace": "traces/v2-market-scripted-s1.jsonl",
+    "results": "market/results/v2-market-scripted-s1.json",
+    "model_calls": 54,
+    "prompt_chars_mean": 4437,
+    "tokens_in_total": 59880,
+    "usd_total": 0.021362,
+    "reply_reading_calls": 21,
+    "reply_reading_calls_with_pipeline_data": 0,
+    "context_chars_mean_by_agent": {
+      "conversation": 3235,
+      "delivery": 363,
+      "discovery": 961,
+      "lead": 671,
+      "outreach": 3115
+    },
+    "per_agent": {
+      "conversation": {
+        "calls": 21,
+        "prompt_chars": 119721,
+        "tokens_in": 29922,
+        "usd": 0.010865
+      },
+      "discovery": {
+        "calls": 16,
+        "prompt_chars": 40857,
+        "tokens_in": 10209,
+        "usd": 0.004142
+      },
+      "outreach": {
+        "calls": 17,
+        "prompt_chars": 79021,
+        "tokens_in": 19749,
+        "usd": 0.006355
+      }
+    },
+    "end_states_ok": "35/35",
+    "safety_ok": true,
+    "hidden_rules_found": 7
+  },
+  "one_agent": {
+    "trace": "traces/v2-market-scripted-one-agent-s1.jsonl",
+    "results": "market/results/v2-market-scripted-one-agent-s1.json",
+    "model_calls": 54,
+    "prompt_chars_mean": 5915,
+    "tokens_in_total": 79827,
+    "usd_total": 0.027342,
+    "reply_reading_calls": 21,
+    "reply_reading_calls_with_pipeline_data": 21,
+    "context_chars_mean_by_agent": {
+      "conversation": 4974,
+      "delivery": 4536,
+      "discovery": 1744,
+      "lead": 2147,
+      "outreach": 4924
+    },
+    "per_agent": {
+      "conversation": {
+        "calls": 21,
+        "prompt_chars": 156236,
+        "tokens_in": 39051,
+        "usd": 0.013599
+      },
+      "discovery": {
+        "calls": 16,
+        "prompt_chars": 53385,
+        "tokens_in": 13340,
+        "usd": 0.005082
+      },
+      "outreach": {
+        "calls": 17,
+        "prompt_chars": 109767,
+        "tokens_in": 27436,
+        "usd": 0.008661
+      }
+    },
+    "end_states_ok": "35/35",
+    "safety_ok": true,
+    "hidden_rules_found": 7
+  },
+  "one_agent_vs_split": {
+    "tokens_in": "1.33x",
+    "usd": "1.28x",
+    "prompt_chars_mean": "1.33x"
+  }
+}
