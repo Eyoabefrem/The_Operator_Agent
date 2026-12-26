@@ -179,7 +179,7 @@ class Runtime:
         if self.store.killed():
             # Still record what they said (and an opt-out) so nothing is lost; send nothing.
             c.trace("conversation", "reply_held", {"why": "R14 kill switch", "person": d.get("person_id")})
-            if conversation.OPT_OUT.search(d.get("text", "")):
+            if conversation.opts_out(d.get("text", "")):
                 self.memory.opt_out(d["person_id"], source=ev["id"], at=ev["at"])
             return {"result": {"held": "kill switch"}}
         return {"result": conversation.handle_reply(c, d["person_id"], d.get("message_id") or ev["id"], d.get("text", ""),

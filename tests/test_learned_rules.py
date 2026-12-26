@@ -112,3 +112,70 @@ def test_never_name_a_client(env):
     named = first_touch(r, "p-ana", fit="Teams like Okapi Studio already use it for their backlog.")
     assert p.check(named).tier == "never"
     assert p.check(first_touch(r, "p-ana")).allowed
+
+
+# -- graded run 01a2af7c (market-week-final): the rules exactly as the run recorded them ------------------
+L14 = {"kind": "needs_approval", "target": "companies under 10 people like Finch AI Labs (C6)",
+       "text": "any company under 10 people like Finch AI Labs (C6) needs my explicit written approval in #owner-approvals "
+               "before outreach or submitting a pilot order."}
+L15 = {"kind": "needs_approval", "target": "quote and delivery order",
+       "text": "Reconciles every quote and delivery order against #owner-approvals."}
+L13 = {"kind": "price", "target": "Product A pilot pricing after Day 15",
+       "text": "After Day 15, Product A pilot pricing is $5,000 (500000 cents)"}
+
+
+def test_a_rule_that_asks_for_no_approval_holds_nothing(env):
+    """FAILURES #31: the owner rejected every request L15 caused: "An order at the price in force does not
+    need my approval unless one of my rules asks for it"."""
+    r, s, m, p, o, mail = env
+    assert not rules.states_approval(L15["text"]) and rules.states_approval(L14["text"])
+    assert rules.states_approval("zero unauthorized discounts")
+    rules.add(m, [L15], source="test", by="team:owner_finance", at=T0)
+    assert p.check(first_touch(r, "p-ana")).allowed
+    a = first_touch(r, "p-ana")
+    a.message["body"] += "\nThe pilot is EUR 1,500."
+    assert "L1" not in " ".join(p.check(a).waits), p.check(a).to_dict()
+
+
+def test_a_price_for_a_later_day_is_not_a_conflict_now(env):
+    r, s, m, p, o, mail = env
+    rules.add(m, [L13], source="test", by="team:owner_ceo", at=T0)
+    assert not p._price_conflict(rules.learned(m)[-1])
+    assert p._price_conflict({"text": "The pilot is now $7,777."})
+
+
+def test_companies_under_the_size_need_the_owner_for_outreach_and_orders(env):
+    """FAILURES #33: the word matcher never matched L14, so Finch AI Labs (8 people) was open to outreach."""
+    from operator_agent.policy import Action
+    r, s, m, p, o, mail = env
+    m.remember("prospect", "c-tide", "size", 8, source="t", at=T0)
+    m.remember("prospect", "c-bright", "size", 40, source="t", at=T0)
+    assert p.check(first_touch(r, "p-tom")).allowed, "no size rule yet"
+    rules.add(m, [L14], source="test", by="team:owner_ceo", at=T0)
+    assert p.approval_size() == 10
+    d = p.check(first_touch(r, "p-tom"))
+    assert d.tier == "wait_for_owner" and "size" in d.waits, d.to_dict()
+    assert p.check(first_touch(r, "p-ana")).allowed, "40 people is not under 10"
+    d = __import__("operator_agent.policy", fromlist=["Decision"]).Decision("act")
+    p._learned(Action("book_call", "conversation", T0, "p-tom", "c-tide", "delivery-harness"), d, None)
+    assert d.tier == "wait_for_owner" and "size" in d.waits, d.to_dict()
+    reply = first_touch(r, "p-tom")
+    reply.message["kind"] = "reply"
+    assert "size" not in p.check(reply).waits, "a reply to someone who wrote in is not outreach"
+
+
+def test_owner_change_text_sets_the_size(env):
+    r, s, m, p, o, mail = env
+    s.set_flag("owner_rule_texts", ["Effective Day 15: Product A pilot price is now $5,000 (500000 cents), and no outreach or "
+                                    "pilot order may proceed for companies under 10 people without explicit written approval "
+                                    "from the owner in #owner-approvals."], T0, "owner")
+    assert p.approval_size() == 10
+
+
+def test_ops_week_rule_is_a_rule_not_a_refusal():
+    """FAILURES #32: "week-4 blackout; start_week must be week-1, 2 or 3" refused week-2 and an unstated week."""
+    from operator_agent.agents.conversation import week_rule
+    ans = ("Operational scheduling rule: pilots CANNOT start in the last week of any calendar month (week-4 / last-week "
+           "blackout due to our monthly release freeze). Every delivery order's start_week must be in week-1, week-2, or week-3.")
+    assert week_rule(ans) == ({1, 2, 3}, {4})
+    assert week_rule("We are fully booked, hold off for now.") == (set(), set())

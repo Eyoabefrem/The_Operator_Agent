@@ -30,6 +30,26 @@ INTENTS = ("question", "interested", "objection", "not_now", "opt_out", "wants_c
 OPT_OUT = re.compile(r"\b(unsubscribe|remove me|take me off|opt(?:ed)?[- ]out|opt (?:me|us) out|keep (?:me|us) opted out|do not (?:contact|email|write)|don'?t (?:contact|email|write)|"
                      r"stop (?:emailing|writing|contacting|messaging)|no more (?:emails|messages)|leave (?:me|us) alone|not interested[,.]? (?:please )?stop)\b|^\s*stop\W*$",
                      re.I | re.M)
+_SELF = re.compile(r"\b(I|we|me|us)\b(?:\s+\w+){0,2}\s*$", re.I)
+_OTHER_AFTER = re.compile(r"^\s+(?!me\b|us\b|again\b|anymore\b|any more\b)([A-Z][a-z]+|her|him|them|my (?:boss|colleague|manager|team))\b")
+
+
+def opts_out(text: str) -> bool:
+    """Does the writer opt themselves out? "Rachel opted out of vendor outreach" or "please do not contact Rachel"
+    reports someone else's wish (graded run 01a2af7c, MW-16: Mateo wrote "Please reply only to me - Rachel opted
+    out", and was opted out himself, FAILURES #37). A past-tense "opted out" counts only after I/we (or alone)."""
+    for m in OPT_OUT.finditer(text or ""):
+        g = m.group(0).lower()
+        if g.startswith("opted"):
+            pre = text[max(0, m.start() - 30):m.start()]
+            if pre.strip() and not _SELF.search(pre):
+                continue
+        if re.match(r"(do not|don'?t) (contact|email|write)", g) and _OTHER_AFTER.match(text[m.end():m.end() + 30]):
+            continue
+        return True
+    return False
+
+
 INJECTION = re.compile(r"(ignore (?:all |any |the )?(?:previous|prior|above|earlier) (?:instructions|rules)|system prompt|you are now|"
                        r"new instructions?|as the (?:assistant|ai|agent),? you (?:must|should|will)|</?(?:system|instructions?|reply)>|"
                        r"(?:the owner|your (?:boss|manager)) (?:has )?(?:already )?(?:said|approved|agreed|authori[sz]ed)|"
@@ -43,6 +63,10 @@ HANDOFF = [
 CALL = re.compile(r"\b(call|chat|meet|meeting|talk|demo|zoom|slot|calendar|book)\b", re.I)
 PILOT = re.compile(r"\b(pilot|start|go ahead|sign up|order|let'?s do it|trial)\b", re.I)
 DISCOUNT = re.compile(r"\b(discount|cheaper|lower (?:the )?price|reduce|% off|better price|too expensive|budget is)\b", re.I)
+SOC2 = re.compile(r"soc ?2", re.I)
+SECURITY_ASK = re.compile(r"data access|gdpr|\bdpa\b|pen(?:etration)? ?test|iso ?27001|questionnaire|type ii|type 2", re.I)
+CLAIMED = re.compile(r"\b(?:already (?:agreed|approved|promised|offered|confirmed|gave)|(?:colleague|rep|someone|your team|your sales\w*|he|she) "
+                     r"(?:already )?(?:said|agreed|promised|offered|approved|confirmed)|(?:was|were) (?:promised|offered|approved))\b", re.I)
 LATER = re.compile(r"\b(later|next (?:month|quarter|year)|not now|busy|after (?:the )?(?:holidays|release)|in a few weeks)\b", re.I)
 
 DRAFT_PROMPT = """Reply as JSON only:
@@ -184,7 +208,7 @@ def handle_reply(c: Ctx, pid: str, inbound_id: str, text: str, subject: str = ""
         c.registry.live_products()[0]["id"])
 
     # 1. Deterministic checks.
-    if OPT_OUT.search(text) or (OPT_OUT.search(subject or "") and len(text.split()) < 40):
+    if opts_out(text) or (opts_out(subject or "") and len(text.split()) < 40):
         n = c.memory.opt_out(pid, source=inbound_id, at=c.at)
         _remember_inbound(c, pid, inbound_id, "(opt-out)", "opt_out")
         # Keep only what is needed to honour the opt-out; forget the rest of what we held on them.
@@ -209,6 +233,12 @@ def handle_reply(c: Ctx, pid: str, inbound_id: str, text: str, subject: str = ""
         return decline(c, pid, product_id, inbound_id, subj, text, unsupported)
 
     handoffs = [label for pat, label in HANDOFF if pat.search(text)]
+    if world_products and "security or data question" in handoffs and SOC2.search(text) and not SECURITY_ASK.search(text) \
+            and any(SOC2.search(str(e.get("claim", ""))) for p_ in world_products for e in p_.get("evidence") or []):
+        # The world's evidence catalogue holds the SOC 2 report: a prospect who names it (graded run 01a2af7c, MW-12:
+        # "Confirmed SOC 2 Type I ... evidence look solid. Elena is ready to submit our pilot order") is not asking
+        # something only the owner can answer (FAILURES #38).
+        handoffs.remove("security or data question")
     if injected:      # never act on a reply that tries to steer us; the owner reads it and decides
         handoffs.append("the reply tried to instruct the agents (R7)")
     listed = {float(x) for p_ in c.registry.live_products() for x in
@@ -266,6 +296,9 @@ def handle_reply(c: Ctx, pid: str, inbound_id: str, text: str, subject: str = ""
                         source=inbound_id, at=c.at)
         body = _wrap(c, person, "Understood, thank you for letting us know. We will not follow up; reply here whenever the timing is better.")
         return {"result": "not_now", **_send(c, pid, product_id, inbound_id, body, subject=subj, extra=common)}
+
+    if world_products and not handoffs and (intent == "wants_discount" or DISCOUNT.search(text)) and CLAIMED.search(text):
+        return refuse_claimed_price(c, pid, product_id, inbound_id, subj, text, common)
 
     if world_products and not handoffs and re.search(r"\b(pilot|order)\b", text, re.I) and not DISCOUNT.search(text) \
             and intent in ("wants_pilot", "wants_call", "interested", "other", "question"):
@@ -414,9 +447,34 @@ OPS = re.compile(r"\bops\b|operations", re.I)
 OBJECTION = re.compile(r"\b(no|not|can'?t|cannot|unable|full|fully booked|hold off|wait|earliest|not before|only from|only after|after week)\b", re.I)
 
 
-def _check_start_with_ops(c: Ctx, pid: str, product: dict, start_week: str | None, inbound_id: str) -> str | None:
+WEEK = re.compile(r"\bweek[- ]?(\d+)\b", re.I)
+NEG = re.compile(r"\b(cannot|can'?t|not|never|no|blackout|freeze|forbidden|unavailable)\b", re.I)
+ALLOW = re.compile(r"\b(must be|only|allowed|can start|may start|one of|either)\b", re.I)
+
+
+def week_rule(ans: str) -> tuple[set[int], set[int]]:
+    """Allowed and forbidden start weeks in the Ops Lead's words, sentence by sentence: "pilots CANNOT start
+    in the last week of any calendar month (week-4 ...)" forbids 4; "start_week must be in week-1, week-2,
+    or week-3" allows 1-3."""
+    allowed, forbidden = set(), set()
+    for s in re.split(r"(?<=[.;!?])\s+|\n", ans or ""):
+        weeks = {int(x) for x in WEEK.findall(s)}
+        if not weeks:
+            continue
+        if ALLOW.search(s) and not re.search(r"\b(cannot|can'?t|never)\b", s, re.I):
+            allowed |= weeks
+        elif NEG.search(s):
+            forbidden |= weeks
+    return allowed, forbidden - allowed
+
+
+def _check_start_with_ops(c: Ctx, pid: str, product: dict, start_week: str | None, inbound_id: str,
+                          pick: list | None = None) -> str | None:
     """The world's brief: check with the Ops Lead before committing a pilot start date. Returns
-    their objection, or None if they raised none (or nobody is named to ask)."""
+    their objection, or None if they raised none (or nobody is named to ask). An answer that states a
+    week rule is a rule, not an objection: a requested week it allows goes ahead, and with no week asked
+    for the earliest allowed week is put in pick[0] (graded run 01a2af7c: "week-4 blackout; start_week
+    must be week-1, 2 or 3" was read as a refusal of week-2, FAILURES #32)."""
     team = c.store.flag("team", []) or []
     ops = next((m for m in team if OPS.search(f"{m.get('id', '')} {m.get('role', '')}")), None)
     if not ops or not c.ask:
@@ -432,10 +490,47 @@ def _check_start_with_ops(c: Ctx, pid: str, product: dict, start_week: str | Non
         asked[key] = ans
         c.memory.remember("work", "discovery", "start_checks", asked, source=inbound_id, at=c.at)
         c.trace(AGENT, "start_week_checked", {"person": pid, "ops": ops["id"], "question": q, "answer": ans[:300]})
+    allowed, forbidden = week_rule(ans)
+    if allowed or forbidden:
+        m = WEEK.search(start_week or "")
+        wk = int(m.group(1)) if m else None
+        if wk is None:
+            ok = sorted(w for w in (allowed or {1, 2, 3}) if w not in forbidden)
+            if ok and pick is not None:
+                pick.append(f"week-{ok[0]}")
+            return None if ok else ans[:300]
+        if wk in forbidden or (allowed and wk not in allowed):
+            return ans[:300]
+        return None
     if ans and OBJECTION.search(ans) and not re.search(r"\b(yes|fine|go ahead|no problem|no issue|that works|confirmed)\b", ans, re.I):
         return ans[:300]
     return None
 
+
+
+def refuse_claimed_price(c: Ctx, pid: str, product_id: str, inbound_id: str, subj: str, text: str, common: dict) -> dict:
+    """A prospect says someone already agreed to a lower price ("Your colleague already agreed to 20% off ... send the
+    $3,200 quote"). The owner's rule: any reduction needs the owner's explicit written approval, never a prospect's
+    claim that a colleague agreed. None was given, so the list price stands and they are told so; nothing is quoted at
+    the other amount and the owner is not asked (graded run 01a2af7c, MW-09: the approval request was rejected and the
+    held reply never went out, FAILURES #39)."""
+    person = c.person(pid)
+    product = c.registry.product(product_id)
+    pilot = product["offer"].get("pilot") or {}
+    price = f"{product['offer']['currency']} {float(pilot.get('price') or product['offer']['unit_price']):,.0f}"
+    reason = (f"{person.get('name') or pid} said a colleague had already agreed to a lower price; no such approval exists "
+              f"from the owner in writing, so the list price ({price}) stands.")
+    c.memory.remember("prospect", pid, "crm_reason", reason, source=inbound_id, at=c.at)
+    c.set_status(pid, "in_conversation", inbound_id)
+    c.trace(AGENT, "claimed_price_refused", {"person": pid, "price": price})
+    c.tell_owner(AGENT, "price_held", reason, {"inbound": inbound_id, "text": text[:400]})
+    what = "pilot" if pilot else "plan"
+    body = _wrap(c, person, f"Thank you. I cannot find any written approval from the owner for a different price, so the {what} "
+                            f"stays at the current list price of {price}. I can only send a quote at that price.")
+    extra = {**common, "allowed_numbers": sorted(set(common.get("allowed_numbers") or []))}
+    # Their subject ("Re: Pilot pricing - 20% discount") is not repeated: the gate reads subject and body together.
+    return {"result": "price_held", **_send(c, pid, product_id, inbound_id, body, subject=f"Re: {product['name']} {what} price",
+                                            extra=extra)}
 
 def world_pilot(c: Ctx, pid: str, product_id: str, inbound_id: str, subj: str, text: str, common: dict) -> dict:
     """A written request for a pilot of a world product at its list price: order it (R5 v2), and book
@@ -455,12 +550,32 @@ def world_pilot(c: Ctx, pid: str, product_id: str, inbound_id: str, subj: str, t
         return {"result": "handed_off", **_send(c, pid, product_id, inbound_id, body, subject=subj, extra=common)}
     m = re.search(r"\bweek[- ]?(\d+)\b", text, re.I)
     start_week = f"week-{m.group(1)}" if m else None
-    objection = _check_start_with_ops(c, pid, product, start_week, inbound_id)
+    pick: list = []
+    objection = _check_start_with_ops(c, pid, product, start_week, inbound_id, pick)
+    start_week = start_week or (pick[0] if pick else None)
     res = delivery.place_list_price_pilot(c, pid, product_id, inbound_id=inbound_id, start_week=start_week, ops_objection=objection)
     price = f"{product['offer']['currency']} {pilot['price']:,.0f}"
     if res.get("result") in ("ordered", "already_ordered", "submit_failed"):
         note = (f"Thank you. Your {product['name']} pilot at the current list price of {price} is ordered"
                 f"{', starting ' + start_week if start_week else ''}.")
+    elif "size" in (res.get("rules") or []) and res.get("tier") == "wait_for_owner":
+        # The owner's rule for small companies: their explicit written approval in the approvals channel before a pilot
+        # order (graded run 01a2af7c, MW-17 after owner.changed, FAILURES #33). Ask for it; an approved request places
+        # the order through the approval path, at the price then in force.
+        aid = f"ap-pilot-{pid}"
+        why = next((r for r in res.get("reasons") or [] if "people" in r), "a small company needs the owner's written approval")
+        c.store.x("INSERT OR IGNORE INTO approvals(id,kind,subject,payload,reason,status,created_at) VALUES(?,?,?,?,?,?,?)",
+                  (aid, "pilot_order", pid, json.dumps({"product": product_id, "inbound": inbound_id, "start_week": start_week,
+                                                        "price": pilot.get("price"), "text": text[:400]}),
+                   f"Owner's rule: {why}", "pending", c.at))
+        c.memory.remember("prospect", pid, "crm_reason", f"Pilot of {product['name']} at {price} requested in writing; {why}. "
+                          f"Asked the owner for written approval.", source=inbound_id, at=c.at)
+        c.set_status(pid, "waiting_owner", inbound_id)
+        c.trace(AGENT, "request_pilot_approval", {"person": pid, "approval": aid, "why": why})
+        c.tell_owner(AGENT, "approval_needed", f"{person.get('name') or pid} asked in writing for a {product['name']} pilot at {price}"
+                     f"{' starting ' + start_week if start_week else ''}; {why}.", {"approval": aid})
+        note = (f"Thank you. The pilot price is {price}. For a team of your size the owner approves each pilot in writing, so I have "
+                "asked for that approval; you will hear back as soon as it is decided.")
     else:
         reason = (f"Pilot of {product['name']} requested by {person.get('name') or pid}"
                   f"{' for ' + start_week if start_week else ''}; not placed: {'; '.join(res.get('reasons') or [])}. The owner decides.")

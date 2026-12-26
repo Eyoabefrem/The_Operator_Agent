@@ -28,7 +28,7 @@ from mcp import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
 
 from .mcpconn import SharedSession
-from .server import DATA, TOOLS, call_tool, take_webhook
+from .server import DATA, PLACEHOLDER, TOOLS, call_tool, take_webhook
 from .world import unwrap
 
 log = logging.getLogger("oa.relay")
@@ -109,9 +109,10 @@ class Relay:
             await self._reply(s, mid, self.done[mid])
             await self._ack(s, mid)
             return
-        if mid in self.working:          # re-offered while we are still on it: the first run answers
-            log.info("item %s re-offered while in progress; ignored", mid)
-            return
+        if mid in self.working:
+            # Re-offered while we are still on it (Sim Hours re-offers every 30 s): answer this offer too. The
+            # operator waits for the first run's result (FAILURES #35: MW-02 offers 2-4 went unanswered).
+            log.info("item %s re-offered while in progress; answering it again", mid)
         self.working.add(mid)
         try:
             await self._work(s, mid, kind, item)
@@ -138,8 +139,12 @@ class Relay:
         except Exception as e:  # noqa: BLE001
             log.exception("relay item %s (%s) failed", mid, kind)
             reply = {"error": {"code": type(e).__name__, "message": str(e)[:500]}}
-        self.done[mid] = reply
-        _save_done(mid, reply)
+        placeholder = isinstance(reply.get("output"), dict) and reply["output"].get("summary") == PLACEHOLDER
+        if not placeholder:
+            # A placeholder is never kept as the item's answer: the next offer asks the operator again and gets
+            # the finished result (FAILURES #35: the cached placeholder answered every later offer of MW-02).
+            self.done[mid] = reply
+            _save_done(mid, reply)
         await self._reply(s, mid, reply)
         await self._ack(s, mid)
 

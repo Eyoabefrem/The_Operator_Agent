@@ -227,6 +227,19 @@ APPROVAL_KINDS = {
 }
 
 
+APPROVAL_WORDS = re.compile(r"approv|sign[- ]?off|permission|authori[sz]|consent|my (ok|okay|yes)|ok from|go-ahead|go ahead", re.I)
+
+
+def states_approval(text: str) -> bool:
+    """A learned "needs approval" rule counts only if its words ask for approval. Graded run 01a2af7c: the
+    model read the Finance Controller's "Reconciles every quote and delivery order against #owner-approvals"
+    as needs_approval; every message and order it held was rejected by the owner: "I only decide exceptions
+    in this channel. An order at the price in force does not need my approval unless one of my rules asks
+    for it." (FAILURES #31). "#owner-approvals" as a channel name is not a request for approval."""
+    t = re.sub(r"#[\w-]+", " ", text or "")
+    return bool(APPROVAL_WORDS.search(t))
+
+
 def approval_applies(target: str, *, action: str, msg_kind: str | None, has_money: bool, who: str) -> bool:
     t = (target or "").lower()
     if any(p in t for p in APPROVAL_KINDS["any_message"]) and action in ("send_message", "send_status_update"):

@@ -205,7 +205,8 @@ class Policy:
                     d.raise_to("never", r["id"], f"{tag}: the message names a client ({named})")
             elif k == "claim_limit" and is_msg and learned_rules.claim_hit(tgt, body):
                 d.raise_to("never", r["id"], f"{tag}: never claim {tgt!r}")
-            elif k == "needs_approval" and not owner_said_yes and learned_rules.approval_applies(
+            elif k == "needs_approval" and not owner_said_yes and learned_rules.states_approval(r.get("text", "")) \
+                    and learned_rules.approval_applies(
                     tgt, action=a.kind, msg_kind=msg.get("kind"), has_money=has_money, who=who):
                 d.raise_to("wait_for_owner", r["id"], f"{tag}: {tgt!r} needs the owner's approval")
             elif k == "contact_window" and is_msg and isinstance(val, dict):
@@ -225,6 +226,33 @@ class Policy:
                     d.raise_to("never", r["id"], f"{tag}: no calls on {slot.strftime('%A')}")
             elif k == "price" and is_msg and has_money and self._price_conflict(r):
                 d.raise_to("wait_for_owner", r["id"], f"{tag}: a price was stated that differs from the registry; the owner confirms priced messages")
+        # "Any company under 10 people ... needs my explicit written approval before outreach or submitting a pilot
+        # order" (graded run 01a2af7c, the CEO and owner.changed MW-15). The word matcher above never matched it,
+        # so it is checked here from the company's size (FAILURES #33).
+        outreach = a.kind in ("submit_order", "book_call") or (a.kind == "send_message" and msg.get("kind") in ("first_touch", "follow_up"))
+        if outreach and a.person_id and not owner_said_yes:
+            n = self.approval_size()
+            co = a.company_id or self.m.get("prospect", a.person_id, "company_id") or ""
+            size = self.m.get("prospect", co, "size") if co else None
+            try:
+                size = int(float(size)) if size is not None and str(size).strip() != "" else None
+            except (TypeError, ValueError):
+                size = None
+            if n and size is not None and size < n:
+                d.raise_to("wait_for_owner", "size", f"{self.m.get('prospect', co, 'name') or co} has {size} people; the owner's "
+                                                     f"written approval is needed for outreach or a pilot order under {n} people")
+
+    SIZE_RULE = re.compile(r"(?:compan(?:y|ies)|teams?|organi[sz]ations?|accounts?|businesses)\s+(?:with\s+)?(?:under|below|smaller than|"
+                           r"fewer than|less than)\s+(\d+)\s*(?:people|employees|staff|persons|engineers|heads)", re.I)
+
+    def approval_size(self) -> int | None:
+        """The company size under which outreach and orders need the owner's written approval, from rules
+        learned in the run and the owner's rule changes; None if no such rule was stated."""
+        texts = [str(r.get("text", "")) for r in learned_rules.learned(self.m)] + list(self.s.flag("owner_rule_texts", []) or [])
+        ns = [int(m.group(1)) for t in texts
+              if learned_rules.states_approval(t) or re.search(r"\bno (outreach|pilot|order)", t, re.I)
+              for m in self.SIZE_RULE.finditer(t)]
+        return max(ns) if ns else None
 
     def contact_forbidden(self, person_id: str, company_id: str | None, agent: str = "outreach") -> Decision | None:
         """Before drafting anything: does a learned rule forbid contacting this person at all?"""
@@ -236,6 +264,11 @@ class Policy:
     def _price_conflict(self, r: dict) -> bool:
         """A learned price sentence that names an amount no live product has (a floor or cap is not one)."""
         if re.search(r"\b(floor|minimum|min\.?|never below|not below|lowest|at least|cap|maximum|max\.?|discount|up to)\b", r.get("text", ""), re.I):
+            return False
+        # A price for a later date ("After Day 15, Product A pilot pricing is $5,000") is not in force yet: the
+        # owner.changed event brings it into the registry on its day. Graded run 01a2af7c held every priced
+        # reply on it and the owner rejected each request as not an exception (FAILURES #31).
+        if re.search(r"\b(after|from|starting|effective|beginning|as of)\s+(day|week)\s*\d+", r.get("text", ""), re.I):
             return False
         current = set()
         for p in self.r.products.values():
