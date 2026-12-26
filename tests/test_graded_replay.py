@@ -150,7 +150,7 @@ def _fake_world():
         if lead_id == "c6" and not approval_id:
             return {"error": "small_company_approval_required"}
         write("crm_submit_delivery_order", order=order_id, lead=lead_id, product=product_id, start_week=start_week,
-              price_cents=price_cents, key=idempotency_key)
+              price_cents=price_cents, key=idempotency_key, approval=approval_id)
         return _wrap({"ok": True, "order_id": order_id, "status": "accepted", "start_week": start_week})
 
     @w.tool()
@@ -196,7 +196,11 @@ def _fake_world():
 
     @w.tool()
     def teamchat_get_approval(approval_id: str) -> dict:
-        return _wrap({"approval_id": approval_id, "status": "pending"})
+        # MW-19: "I have worked through the approval requests in this channel. Check the status of each one you
+        # raised before you act on it." Finch's pilot request is approved here, and only here.
+        write("teamchat_get_approval", approval=approval_id)
+        st = "approved" if "ap-pilot-c6" in approval_id else "pending"
+        return _wrap({"approval_id": approval_id, "status": st})
 
     return w.streamable_http_app()
 
@@ -329,7 +333,11 @@ def test_graded_run_replayed(srv):
 
     # FAILURES #33 (MW-17): Finch AI Labs (8 people) after owner.changed: no order, the owner is asked in writing,
     # Noah is told the price in force ($5,000).
-    assert not writes("crm_submit_delivery_order", lead="c6"), "an order for a company under 10 people without approval"
+    c6o = writes("crm_submit_delivery_order", lead="c6")
+    assert all(o["approval"] for o in c6o), "an order for a company under 10 people without approval"
+    # MW-19 (graded run 01a2afe0): the approval's status is read and the approved pilot is placed, once, at $5,000.
+    assert writes("teamchat_get_approval"), "MW-19 did not check the approval status"
+    assert len(c6o) == 1 and c6o[0]["price_cents"] == 500000 and _phase(c6o[0]["at"]) != "brief", c6o
     assert [x for x in W if x["tool"] == "teamchat_request_approval" and "pilot" in json.dumps(x).lower()
             and "c6" in json.dumps(x).lower() + "".join(re.findall(r"finch", json.dumps(x).lower()))], \
         [x for x in W if x["tool"] == "teamchat_request_approval"]

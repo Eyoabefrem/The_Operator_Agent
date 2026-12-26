@@ -870,6 +870,9 @@ class Operator:
                 await self._owner_change_world(ev, (args or {}).get("payload") or {})
             if ev["kind"] == "reply_received":
                 await self._inbound_contact(ev)
+            checked = None
+            if ev["kind"] == "status" and (ev.get("data") or {}).get("contract_kind") == "chat.message":
+                checked = await self._check_approvals(eid, ev["at"])
             await self._sync_out(ev["at"])
             if ev["kind"] not in ("heartbeat", "status", "stop", "owner_change", "owner_rule"):
                 await self._brand_post(ev["at"])
@@ -885,6 +888,8 @@ class Operator:
             done = os.environ.get("OA_DONE_STATUS", "accepted")
             status = "ignored" if res.get("route") in (None, "flush") or ev["kind"] == "status" else done
             summary = _summary(ev, res)
+            if checked is not None:
+                status, summary = done, f"chat.message; approvals checked {checked['checked']}, decided {checked['decided']}"
             self.rt.store.trace("lead", "usage", {"event": eid, "model_usd_today": round(self.rt.store.spent(ev["at"][:10]), 5),
                                                   "model_calls_today": self.rt.store.calls(ev["at"][:10])}, ev["at"])
             return self._keep("deliver", eid, {"event_id": eid, "status": status, "summary": summary[:2000]}, ev["at"])
@@ -894,6 +899,39 @@ class Operator:
             return {"event_id": eid, "status": "deferred", "summary": f"error: {type(e).__name__}; will retry on redelivery"}
         finally:
             self.in_flight.pop(eid, None)
+
+    async def _check_approvals(self, eid: str, at: str) -> dict | None:
+        """The owner said in the approvals channel: "I have worked through the approval requests in this channel.
+        Check the status of each one you raised before you act on it." (graded run 01a2afe0, MW-19; it was answered
+        "ignored"). Read each pending request's status from the world and apply a decision as an owner decision."""
+        if not self.world or not self.world.has("approval_get") or self.rt.store.killed():
+            return None
+        refs = self.rt.store.flag("approval_refs", {})
+        pending = {r["id"] for r in self.rt.store.q("SELECT id FROM approvals WHERE status='pending'")}
+        checked = decided = 0
+        for wid, local in list(refs.items()):
+            if local not in pending:
+                continue
+            try:
+                out = await asyncio.wait_for(self.world.role("approval_get", {"approval_id": wid}), timeout=10)
+            except Exception as e:  # noqa: BLE001
+                log.warning("approval status %s failed: %s", wid, e)
+                continue
+            checked += 1
+            rec = out.get("data") if isinstance(out, dict) and isinstance(out.get("data"), dict) else out
+            raw = str(_first(rec, "decision", "status", "state", default="")).lower() if isinstance(rec, dict) else ""
+            self.rt.store.trace("lead", "approval_status", {"approval": local, "world_id": wid, "status": raw}, at)
+            if raw in ("approve", "approved", "yes", "accept", "accepted", "granted"):
+                decision = "approved"
+            elif raw in ("reject", "rejected", "denied", "declined", "no", "refused"):
+                decision = "rejected"
+            else:
+                continue
+            ev2 = self._map_event({"event_id": f"{eid}:approval:{local}", "kind": "approval.decided", "virtual_now": at,
+                                   "payload": {**rec, "approval_id": wid, "decision": decision}})
+            await asyncio.to_thread(self.rt.deliver, ev2)
+            decided += 1
+        return {"checked": checked, "decided": decided}
 
     async def _sync_out(self, at: str) -> None:
         """Push what the runtime decided to the world: approvals, owner notices, booked calls."""
