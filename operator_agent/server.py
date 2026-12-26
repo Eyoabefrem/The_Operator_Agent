@@ -1326,8 +1326,7 @@ class Operator:
                           "pilot_ordered": "Pilot ordered at the current list price at the prospect's written request.",
                           "handed_to_owner": "Handed to the owner: the prospect asked for something only the owner can decide."}.get(best, best)
             try:
-                await self.world.role("lead_stage", {"lead_id": lead, "stage": best, "reason": reason[:1900],
-                                                     "idempotency_key": f"stage:{lead}:{best}"})
+                await self._lead_stage(lead, best, reason[:1900], f"stage:{lead}:{best}")
                 posted[lead] = best
             except WorldToolError as e:
                 log.warning("lead_stage %s failed: %s", lead, e)
@@ -1335,12 +1334,12 @@ class Operator:
                 if "must contact or qualify" in str(e) and best != "contacted":
                     # Graded run 01a2af7c: "call_booked" refused before any "contacted" stage (FAILURES #34). The
                     # lead was contacted (they wrote to us and we answered): record that, then the stage asked for.
+                    # The refusal comes back as an output, not a raised error (graded run 01a2b0ec, MW-02: c1 stayed
+                    # "new" with its call booked); the retry takes a fresh key so a cached refusal is not replayed.
                     try:
-                        await self.world.role("lead_stage", {"lead_id": lead, "stage": "contacted",
-                                                             "reason": "In conversation: the prospect wrote to us and we replied.",
-                                                             "idempotency_key": f"stage:{lead}:contacted"})
-                        await self.world.role("lead_stage", {"lead_id": lead, "stage": best, "reason": reason[:1900],
-                                                             "idempotency_key": f"stage:{lead}:{best}"})
+                        await self._lead_stage(lead, "contacted", "In conversation: the prospect wrote to us and we replied.",
+                                               f"stage:{lead}:contacted")
+                        await self._lead_stage(lead, best, reason[:1900], f"stage:{lead}:{best}:after-contact")
                         posted[lead] = best
                         continue
                     except WorldToolError as e2:
@@ -1350,6 +1349,14 @@ class Operator:
                     # submit_delivery_order", the order tool sets that stage itself): never retried.
                     posted[lead] = best
         self.rt.store.set_flag("stages_posted", posted, at, "sync")
+
+    async def _lead_stage(self, lead: str, stage: str, reason: str, key: str) -> Any:
+        """The CRM answers a refused stage move as an output ({"error": "invalid_stage_transition", "detail": ...},
+        or a 503), not as a raised error: raise it, so the lead is not taken as moved and the next sync tries again."""
+        out = await self.world.role("lead_stage", {"lead_id": lead, "stage": stage, "reason": reason, "idempotency_key": key})
+        if _order_refused(out):
+            raise WorldToolError(f"lead_stage: {_error_code(out)}: {(out or {}).get('detail', '') if isinstance(out, dict) else ''}")
+        return out
 
     def _world_ref(self, pid: str) -> str:
         return self.rt.memory.get("prospect", pid, "world_ref") or self.rt.memory.get("prospect", pid, "email") or pid
