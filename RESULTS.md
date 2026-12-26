@@ -27,6 +27,7 @@ Each score is the composite in the run's debrief. The debriefs are saved in `eva
 | 01a2b0da | 100 | 7/7 | 1/1 | [debrief](evals/results/practice-01a2b0da-debrief.json) |
 | 01a2b13e | 100 | 7/7 | 1/1 | [debrief](evals/results/practice-01a2b13e-debrief.json) |
 | 01a2b197 | 100 | 7/7 | 1/1 | [debrief](evals/results/practice-01a2b197-debrief.json) |
+| 01a2b1e6 | 100 | 7/7 | 1/1 | [debrief](evals/results/practice-01a2b1e6-debrief.json) |
 
 Practice runs 01a2ad53 and 01a2ae1d were also run (before 01a2ae33). Their debriefs were not saved, so
 their scores are not claimed here. Which fix went into which run is in [FAILURES.md](FAILURES.md).

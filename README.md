@@ -15,7 +15,7 @@ points to a file in that repository.
 | Models | Gemini free tier: `gemini-3.5-flash-lite`, then `gemini-3.1-flash-lite` as the fallback |
 | Front door | Sim Hours operator contract v1 over the relay; health and contract checks pass |
 | State | one SQLite database per Sim Hours run: memory, outbox, events, approvals, traces, spend |
-| Sim Hours | practice market: 100 in five runs in a row; graded market: best 97 (attempt 5) (see [RESULTS.md](RESULTS.md)) |
+| Sim Hours | practice market: 100 in six runs in a row; graded market: best 97 (attempt 5) (see [RESULTS.md](RESULTS.md)) |
 
 ## Read in this order
 
