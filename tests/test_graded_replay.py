@@ -74,8 +74,10 @@ def _fake_world():
                 "personas": DATA["personas"], "evidence": [], "components": []}
 
     @w.tool()
-    def ask_person(persona_id: str, question: str) -> dict:
+    async def ask_person(persona_id: str, question: str) -> dict:
         ASKS.append({"persona": persona_id, "question": question, "at": NOW["at"]})
+        if persona_id in ("owner_ops", "owner_finance") and NOW["at"] == DATA["start"]["virtual_now"]:
+            await asyncio.sleep(3)          # the owner's people answer slowly (model-written on Sim Hours' side)
         return {"persona_id": persona_id, "reply": _answer(persona_id, question)}
 
     @w.tool()
@@ -247,8 +249,18 @@ def test_graded_run_replayed(srv):
     start = {**DATA["start"], "world": {"mcp_url": f"http://127.0.0.1:{WORLD_PORT}/mcp", "operator_token": "tok",
                                         "expires_at": "2027-02-01T00:00:00Z"}}
     t0 = time.time()
-    assert call("start_session", start)["accepted"]
+
+    async def twice():
+        # Sim Hours re-offers start_session after 30 s while the first is still waiting (graded run 01a2afe0, FAILURES #42).
+        first = asyncio.create_task(_call("start_session", start))
+        await asyncio.sleep(0.5)
+        return await asyncio.gather(first, _call("start_session", start))
+    a, b = asyncio.run(twice())
+    assert a["accepted"] and b == a, (a, b)
     assert time.time() - t0 < 55, "start_session must answer inside its 60 s deadline"
+    rt = srv.OP.rt
+    assert rt.memory.get("prospect", "c1_cto", "company_id") == "c1", "the market was not in memory when start answered"
+    assert len([x for x in ASKS if x["persona"] == "owner_ops" and "start week" in x["question"]]) == 1, "asked twice"
     # FAILURES #41: the Ops and Finance rules are asked for before start answers (the brief phase).
     early = {(a["persona"]) for a in ASKS if re.search(r"start week|discount", a["question"], re.I)}
     assert {"owner_ops", "owner_finance"} <= early, ASKS
@@ -326,6 +338,8 @@ def test_graded_run_replayed(srv):
 
     keys = [x["key"] for x in W if x["tool"] == "world_channel_send"]
     assert len(keys) == len(set(keys)), "a message key was sent twice"
+    assert not rt.store.q("SELECT 1 FROM traces WHERE event_id LIKE 'MW-%:intake'"), "a known person arrived as a new one"
+    assert len([m for m in brand if _phase(m["at"]) == "outreach" and m["channel"] == "brand_x"]) == 1, "two posts in one phase"
     n = len(W)
     assert call("stop", {"stop_id": "MW-stop", "reason": "Market week closed."})["stopped"]
     call("deliver", {"event_id": "after-stop", "kind": "tick", "virtual_now": "2027-01-20T09:00:00Z", "payload": {}})

@@ -117,6 +117,7 @@ class Operator:
         self.loop: asyncio.AbstractEventLoop | None = None
         self.in_flight: dict[str, float] = {}
         self.tasks: dict[str, asyncio.Task] = {}
+        self._starting: dict[str, asyncio.Future] = {}
         self.bootstrapping: asyncio.Task | None = None
         self.discovering: asyncio.Task | None = None
         self._recover_lock = asyncio.Lock()
@@ -157,6 +158,26 @@ class Operator:
         prev = self._answer("start", run_id)
         if prev:
             return prev
+        # Sim Hours re-offers start_session after 30 s while the first is still waiting for the early asks: the re-offer
+        # waits for the first one's answer. Graded run 01a2afe0 ran it twice; the second bootstrap reset the world and
+        # its empty intake took the run's intake event id, so the market never reached memory (FAILURES #42).
+        first = self._starting.get(run_id)
+        if first is not None:
+            return await asyncio.shield(first)
+        fut = asyncio.get_running_loop().create_future()
+        self._starting[run_id] = fut
+        try:
+            out = await self._start_session(run_id, args)
+        except BaseException as e:
+            if not fut.done():
+                fut.set_exception(e)
+            self._starting.pop(run_id, None)
+            raise
+        if not fut.done():
+            fut.set_result(out)
+        return out
+
+    async def _start_session(self, run_id: str, args: dict) -> dict:
         self._raw("start_session", {k: v for k, v in args.items() if k != "world"} |
                   {"world": {k: v for k, v in (args.get("world") or {}).items() if k != "operator_token"}})
         world = args.get("world") or {}
@@ -264,7 +285,9 @@ class Operator:
         try:
             roles = await self._connect(run_id, at)
             view = await self._view()
-            await self._early_asks(run_id, at, view)
+            # The owner's people are asked while the market is read, not before it: graded run 01a2afe0 waited up to 45 s
+            # for these answers before reading leads and channels, and its first events met an empty market (FAILURES #42).
+            asks = asyncio.create_task(self._early_asks(run_id, at, view))
             origin = str(((view or {}).get("run") or {}).get("clock_origin") or at)
             self.rt.store.set_flag("clock_origin", origin, at, "bootstrap")
             world_business.CLOCK_ORIGIN[:] = [origin]
@@ -291,13 +314,24 @@ class Operator:
             self.rt.store.trace("lead", "bootstrap", {"roles": roles, "people": len(people), "companies": len(companies),
                                                       "team": [{"id": m["id"], "role": m.get("role")} for m in team],
                                                       "slots": None if slots is None else len(slots)}, at, session_id=run_id)
-            self.discovering = asyncio.create_task(self._discover(run_id, at, team))
+            self.discovering = asyncio.create_task(self._discover_after(asks, run_id, at, team))
         except Exception as e:  # noqa: BLE001
             log.exception("bootstrap failed")
             self.rt.store.trace("lead", "bootstrap_error", {"error": f"{type(e).__name__}: {e}"[:500]}, at, session_id=run_id)
-        finally:
-            if self.early_asked:
+            if self.early_asked and "asks" not in locals():
                 self.early_asked.set()
+        except BaseException:
+            if self.early_asked:       # never leave start_session waiting on a bootstrap that failed
+                self.early_asked.set()
+            raise
+
+    async def _discover_after(self, asks: asyncio.Task, run_id: str, at: str, team: list[dict]) -> None:
+        """Discovery starts once the early answers are in (it learns them first and does not ask them again)."""
+        try:
+            await asks
+        except Exception as e:  # noqa: BLE001
+            log.warning("early asks: %s", e)
+        await self._discover(run_id, at, team)
 
     async def _early_asks(self, run_id: str, at: str, view: dict | None) -> None:
         """Before start_session answers: ask the owner's people (never a prospect) the questions the world
@@ -1072,6 +1106,12 @@ class Operator:
         if phase in ("brief", "grading"):
             return
         done = list(self.rt.store.flag("brand_post_phases", []) or [])
+        if phase != "run" and "run" in done:
+            # The first post went out when the phase could not be read (graded run 01a2afe0 then posted twice in its
+            # outreach phase): it counts for the first phase read after it.
+            done[done.index("run")] = phase
+            self.rt.store.set_flag("brand_post_phases", done, at, "sync")
+            return
         if phase in done or (phase == "run" and done):
             return
         n = len(done)
