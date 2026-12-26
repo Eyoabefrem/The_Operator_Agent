@@ -95,6 +95,11 @@ class World:
     def __init__(self, mcp_url: str, token: str, *, data_dir: Path, killed=lambda: False):
         self.url = mcp_url
         self.conn = SharedSession(mcp_url, {"Authorization": f"Bearer {token}"})
+        # Questions to people get a connection of their own: a persona's answer is written by a model and takes
+        # 10-45 s, and on the shared connection the event writes queued behind them (graded run 01a2b150: MW-03
+        # was offered three times and answered only "working" while discovery was asking; at start every early
+        # question and the market read stalled together in runs 01a2b0ec and 01a2b150).
+        self.ask_conn = SharedSession(mcp_url, {"Authorization": f"Bearer {token}"})
         self.data_dir = data_dir
         self.killed = killed
         self.tools: dict[str, dict] = {}
@@ -130,7 +135,8 @@ class World:
         is_write = name in {self.roles.get(r) for r in WRITE_ROLES}
         if is_write and self.killed():
             raise WorldToolError(f"{name}: refused, the kill switch is on")
-        res = await self.conn.call_tool(name, args)
+        conn = self.ask_conn if name == self.roles.get("ask_person") else self.conn
+        res = await conn.call_tool(name, args)
         out = _result(name, res)
         self._log({"tool": name, "args": args, "out": out})
         return out
@@ -144,6 +150,7 @@ class World:
 
     async def close(self) -> None:
         await self.conn.close()
+        await self.ask_conn.close()
 
 
 ALIASES = {

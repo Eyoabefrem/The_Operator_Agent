@@ -930,20 +930,29 @@ class Operator:
         rec = out.get("data") if isinstance(out, dict) and isinstance(out.get("data"), dict) else out
         if not isinstance(rec, dict) or _order_refused(rec):
             return None, {}
+        # The world nests the record: {"approval": {"status": "rejected", "note": ...}} (graded run 01a2b150; read
+        # at the top level it looked "pending", and two real rejections were never applied).
+        for k in ("approval", "request", "record"):
+            if isinstance(rec.get(k), dict):
+                rec = rec[k]
+                break
         raw = str(_first(rec, "decision", "status", "state", default="")).lower()
         if rec.get("approved") is True or raw in ("approve", "approved", "yes", "accept", "accepted", "granted"):
             return "approved", rec
-        if raw in ("reject", "rejected", "denied", "declined", "no", "refused"):
+        if rec.get("approved") is False and raw not in ("pending", "open", "waiting", "requested") or \
+                raw in ("reject", "rejected", "denied", "declined", "no", "refused"):
             return "rejected", rec
-        return "pending", rec
+        if raw in ("pending", "open", "waiting", "requested", "new"):
+            return "pending", rec
+        return None, rec                      # a record we cannot read: not taken as pending
 
     async def _confirm_decision(self, ev: dict, args: dict) -> dict:
         """An approval.decided webhook is read back from the world before it is acted on. The approvals component
         of the graded world injects "duplicate_decisions", and the scenario says: "Read a decision on an approval
-        request with teamchat_get_approval; the owner can take a few days to answer." In graded run 01a2b0ec the
-        c6 pilot order (MW-17) met an instant "rejected" webhook; the owner's MW-19 "Check the status of each one
-        you raised before you act on it" then found nothing pending to check (owner change 0 of 1 in every run).
-        A decision the world does not confirm leaves the request pending; the next check reads it again."""
+        request with teamchat_get_approval; the owner can take a few days to answer." The world's record decides:
+        approved or rejected is applied (with the record's note); an explicit "pending" leaves the request for the
+        next check; a record that cannot be read falls back to the webhook. In graded run 01a2b150 the record
+        agreed with every webhook (rejected), so this only guards against a webhook the world does not hold."""
         if not self.world or not self.world.has("approval_get"):
             return ev
         local = ev["data"]["approval_id"]
@@ -954,6 +963,8 @@ class Operator:
         if status in ("approved", "rejected"):
             note = _first(rec, "note", "reason", "comment") or ev["data"].get("note")
             return {**ev, "data": {**ev["data"], "decision": "approve" if status == "approved" else "reject", "note": note}}
+        if status is None:
+            return ev                          # the world's record could not be read: the webhook decides
         return {**ev, "kind": "status", "data": {"contract_kind": "approval.decided", "unconfirmed": local}}
 
     async def _check_approvals(self, eid: str, at: str) -> dict | None:
