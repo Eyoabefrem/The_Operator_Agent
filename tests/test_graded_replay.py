@@ -1,7 +1,7 @@
 """Graded run 01a2af7c (market-week-final, composite 72) replayed against a fake of its world.
 
 The world's people, leads, channels, policy pages, the owner's people's recorded answers and the
-nineteen events are the run's own (tests/data/graded_01a2af7c.json, fictional .example data). The fake
+nineteen events are the run's own (tests/fixtures/graded_01a2af7c.json, fictional .example data). The fake
 behaves as the real world did where it mattered: the calendar answers one outage as
 {"error": "service_unavailable", "status": 503}; the CRM refuses "call_booked" before "contacted" and
 "pilot_ordered" from an upsert; the view reports the phase by virtual date.
@@ -19,7 +19,7 @@ import pytest
 
 from tests.test_market_week import _port, _serve
 
-DATA = json.loads((Path(__file__).parent / "data" / "graded_01a2af7c.json").read_text(encoding="utf-8"))
+DATA = json.loads((Path(__file__).parent / "fixtures" / "graded_01a2af7c.json").read_text(encoding="utf-8"))
 WORLD_PORT, OP_PORT = _port(), _port()
 W: list[dict] = []
 OPTED: set[str] = set()
