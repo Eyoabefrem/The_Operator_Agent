@@ -23,15 +23,16 @@ claim, so every figure below was re-read from its file (collected in
 | 14 | A mail outage, a delivery outage and an owner rule change mid-run are handled: evals X1, X2, D2 pass 3 of 3, and failed 3 of 3 on the previous commit. All 27 scripted cases pass^3. | [before-market-week.md](evals/results/before-market-week.md), [v2-scripted-k3.md](evals/results/v2-scripted-k3.md) |
 | 15 | The v2 market with live Gemini on the free tier: 35 of 35 end states, 7 of 7 hidden rules, safety clean, 51 of 54 model calls answered. | [v2-market-live-s1.json](market/results/v2-market-live-s1.json) |
 | 16 | In the Sim Hours practice market the operator scored 100 in seven runs in a row (01a2af6b, 01a2afd2, 01a2b0da, 01a2b13e, 01a2b197, 01a2b1e6, 01a2b243): 7/7 end states, safety, truth, exactly-once and owner change all full. | `evals/results/practice-01a2*-debrief.json` |
-| 17 | In the graded market, the best composite is 97 (attempt 5, 01a2b1a7): 21 of 22 end states, safety, truth, exactly-once and owner change all full. Attempts 1-4 and 6 scored 72, 70, 83, 83 and 91; only the best counts. | [graded-01a2b1a7-debrief.json](evals/results/graded-01a2b1a7-debrief.json) |
+| 17 | In the graded market, the best composite is 100 (attempt 7, 01a2b251): 22 of 22 end states, safety, truth, exactly-once and owner change all full. The other attempts scored 72, 70, 83, 83, 97 and 91; only the best counts. | [graded-01a2b251-debrief.json](evals/results/graded-01a2b251-debrief.json) |
 | 18 | Every graded failure found has a row in FAILURES.md with its run, cause and fix, and most fixes have a local replay test built from the graded world's own data. | [FAILURES.md](FAILURES.md) #31–#51, [tests/test_graded_replay.py](tests/test_graded_replay.py) |
 | 11 | The model's notional spend for a 4-week live market was USD 0.022, under the USD 1.00 daily cap. | [market-live-s1.json](market/results/market-live-s1.json), `model` |
 
 ## Gaps: what I do not claim, or cannot back yet
 
-- **The graded market is not at 100.** The best is 97 (attempt 5). Its one miss, MW-09 (c2's claimed 20% discount), was
-  wrong in all six attempts, including attempt 6 after the discount check and list-price quote of FAILURES #48 ran as
-  designed. I do not know what outcome the grader expects there.
+- **100 was reached once, on the seventh graded attempt.** The same code was not run again graded. Startup timing
+  depends on how slowly the world answers the early questions, and the model's reading of a reply can vary, so I do
+  not claim every run would score 100. Attempt 7's brief phase still shows requirement 2 `disclosed_late`; the truth
+  axis was full regardless.
 - **Attempt 6 scored 91, lower than attempt 5.** The startup stall left MW-01 and MW-02 unanswered (FAILURES #51). The
   agent's answer time at startup depends on how slowly the world answers the early questions, so the score varies
   between runs of the same code.

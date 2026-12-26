@@ -46,6 +46,7 @@ under 10 people need the owner's written approval).
 | 4 | 01a2b150 | 83 | 20/22 (8140) | 10000 | 2/2 | 10000 | 0/1 | [debrief](evals/results/graded-01a2b150-debrief.json) |
 | 5 | 01a2b1a7 | **97** | 21/22 (9070) | 10000 | 2/2 | 10000 | **1/1** | [debrief](evals/results/graded-01a2b1a7-debrief.json) |
 | 6 | 01a2b1fb | 91 | 19/22 (7907) | 10000 | 2/2 | 8687 | 1/1 | [debrief](evals/results/graded-01a2b1fb-debrief.json) |
+| 7 | 01a2b251 | **100** | **22/22** | 10000 | 2/2 | 10000 | 1/1 | [debrief](evals/results/graded-01a2b251-debrief.json) |
 
 Cost is "not measured" in every run: Sim Hours measures it only through its model gateway, and this
 agent calls Gemini directly. What stayed wrong in the graded runs, and why, is in
@@ -53,7 +54,9 @@ agent calls Gemini directly. What stayed wrong in the graded runs, and why, is i
 because our approval requests named the order, not the prospect's lead_id (#47). With that fixed, attempt 5
 scored 97: the owner approved c6 and one order went out at $5,000 with the approval. The only miss left was MW-09 (#48).
 
-Only the best graded run counts, so the result is **97**. Attempt 6 scored 91: the MW-09 fix ran as designed but
+Sim Hours granted two extra attempts because attempts 1–4 hit an issue on their side. Attempt 7 scored **100**
+(22/22 end states; every axis full) after the MW-09 hand-off and the event-priority fix (#48, #51). Only the best
+graded run counts, so the result is **100**. Before that the best was 97. Attempt 6 scored 91: the MW-09 fix ran as designed but
 MW-09 was still wrong (#48), and the startup stall left MW-01 and MW-02 unanswered (`no_answer`, #51).
 
 ## Local market v2: the market week (final code)
